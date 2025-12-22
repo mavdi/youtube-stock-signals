@@ -403,7 +403,7 @@ export function createDbActivities(db: Database.Database): DbActivities {
       return rows.map((r) => r.ticker);
     },
 
-    async getUnscoredMentionsOlderThan(days: number) {
+    async getUnscoredMentionsOlderThan(days: number): Promise<(Mention & { videoPublishedAt: string })[]> {
       const rows = getUnscoredMentionsOlderThanStmt.all(days) as any[];
       return rows.map((row) => ({
         ...mentionRowToMention(row),
@@ -411,7 +411,7 @@ export function createDbActivities(db: Database.Database): DbActivities {
       }));
     },
 
-    async getVideoPublishDate(videoId: string) {
+    async getVideoPublishDate(videoId: string): Promise<string | null> {
       const row = getVideoPublishDateStmt.get(videoId) as { published_at: string } | undefined;
       return row?.published_at ?? null;
     },

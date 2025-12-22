@@ -2,3 +2,4 @@ export { scrapeChannelWorkflow, type ScrapeChannelInput, type ScrapeChannelResul
 export { scrapeChannelsWorkflow, type ScrapeChannelsInput, type ScrapeChannelsResult } from './scrapeChannels.js';
 export { extractVideoWorkflow, type ExtractVideoInput, type ExtractVideoResult } from './extractVideo.js';
 export { trackPricesWorkflow, type TrackPricesInput, type TrackPricesResult } from './trackPrices.js';
+export { scoreAccuracyWorkflow, type ScoreAccuracyInput, type ScoreAccuracyResult } from './scoreAccuracy.js';
