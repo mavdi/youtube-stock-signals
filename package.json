@@ -9,7 +9,12 @@
     "test": "vitest",
     "test:run": "vitest run",
     "lint": "eslint src --ext .ts",
-    "backfill": "node dist/scripts/runBackfill.js"
+    "backfill": "node dist/scripts/runBackfill.js",
+    "dashboard:api": "tsx src/dashboard/api/start.ts",
+    "dashboard:web": "vite --config src/dashboard/web/vite.config.ts",
+    "dashboard:dev": "concurrently \"npm run dashboard:api\" \"npm run dashboard:web\"",
+    "test:dashboard": "vitest run src/dashboard",
+    "test:e2e": "playwright test"
   },
   "engines": {
     "node": ">=22"
@@ -19,24 +24,43 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@dagrejs/dagre": "^1.1.8",
     "@temporalio/activity": "^1.14.0",
     "@temporalio/client": "^1.14.0",
     "@temporalio/worker": "^1.14.0",
     "@temporalio/workflow": "^1.14.0",
+    "@xyflow/react": "^12.10.0",
     "better-sqlite3": "^12.5.0",
+    "cors": "^2.8.5",
     "dotenv": "^17.2.3",
+    "express": "^5.2.1",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
     "zod": "^4.2.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.57.0",
     "@temporalio/testing": "^1.14.0",
+    "@testing-library/react": "^16.3.1",
     "@types/better-sqlite3": "^7.6.13",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
     "@types/node": "^25.0.3",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@types/supertest": "^6.0.3",
     "@typescript-eslint/eslint-plugin": "^8.50.0",
     "@typescript-eslint/parser": "^8.50.0",
+    "@vitejs/plugin-react": "^5.1.2",
+    "concurrently": "^9.2.1",
     "eslint": "^8.57.1",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-deprecation": "^3.0.0",
+    "jsdom": "^27.3.0",
+    "supertest": "^7.1.4",
+    "tsx": "^4.21.0",
     "typescript": "^5.9.3",
+    "vite": "^7.3.0",
     "vitest": "^4.0.16"
   }
 }

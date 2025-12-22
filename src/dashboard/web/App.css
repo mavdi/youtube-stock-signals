@@ -1,0 +1,51 @@
+.workflow-node {
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: white;
+  border: 2px solid #e2e8f0;
+  min-width: 180px;
+  font-size: 13px;
+}
+
+.workflow-node--running {
+  border-color: #3b82f6;
+  animation: pulse 2s infinite;
+}
+
+.workflow-node--has-failures {
+  border-color: #ef4444;
+}
+
+.workflow-node__header {
+  font-weight: 600;
+  margin-bottom: 8px;
+  color: #1e293b;
+}
+
+.workflow-node__stats {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stat {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.stat--running {
+  color: #3b82f6;
+}
+
+.stat--completed {
+  color: #22c55e;
+}
+
+.stat--failed {
+  color: #ef4444;
+}
+
+@keyframes pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.4); }
+  50% { box-shadow: 0 0 0 8px rgba(59, 130, 246, 0); }
+}
