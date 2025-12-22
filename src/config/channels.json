@@ -1,3 +1,16 @@
 {
-  "channels": []
+  "channels": [
+    {
+      "id": "UCBcRF18a7Qf58cCRy5xuWwQ",
+      "name": "Ben Felix"
+    },
+    {
+      "id": "UCL_v4tC26PvOFytV0zMlZnA",
+      "name": "Meet Kevin"
+    },
+    {
+      "id": "UC4p_I9eiRewn2KoU-nawrDg",
+      "name": "Graham Stephan"
+    }
+  ]
 }

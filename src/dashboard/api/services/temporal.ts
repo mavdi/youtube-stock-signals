@@ -113,13 +113,14 @@ export class TemporalService {
   }
 
   getWorkflowEdges(): WorkflowEdge[] {
+    // Edge names must match actual workflow type names from Temporal
     return [
-      { source: 'scrapeChannels', target: 'scrapeChannel' },
-      { source: 'scrapeChannel', target: 'extractVideo' },
-      { source: 'extractVideo', target: 'trackPrices' },
-      { source: 'trackPrices', target: 'scoreAccuracy' },
-      { source: 'scoreAccuracy', target: 'buildFeatures' },
-      { source: 'backfillAll', target: 'backfill' },
+      { source: 'scrapeChannelsWorkflow', target: 'scrapeChannelWorkflow' },
+      { source: 'scrapeChannelWorkflow', target: 'extractVideoWorkflow' },
+      { source: 'extractVideoWorkflow', target: 'trackPricesWorkflow' },
+      { source: 'trackPricesWorkflow', target: 'scoreAccuracyWorkflow' },
+      { source: 'scoreAccuracyWorkflow', target: 'buildFeaturesWorkflow' },
+      { source: 'backfillAllWorkflow', target: 'backfillWorkflow' },
     ];
   }
 }
