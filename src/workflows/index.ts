@@ -1,2 +1,2 @@
-export * from './scrapeChannel.js';
-export * from './scrapeChannels.js';
+export { scrapeChannelWorkflow, type ScrapeChannelInput, type ScrapeChannelResult } from './scrapeChannel.js';
+export { scrapeChannelsWorkflow, type ScrapeChannelsInput, type ScrapeChannelsResult } from './scrapeChannels.js';
