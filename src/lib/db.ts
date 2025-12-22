@@ -1,0 +1,94 @@
+import Database from 'better-sqlite3';
+
+const SCHEMA = `
+  -- Channels we're tracking
+  CREATE TABLE IF NOT EXISTS channels (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    added_at TEXT NOT NULL
+  );
+
+  -- Individual videos
+  CREATE TABLE IF NOT EXISTS videos (
+    id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    published_at TEXT NOT NULL,
+    transcript TEXT,
+    processed_at TEXT,
+    FOREIGN KEY (channel_id) REFERENCES channels(id)
+  );
+
+  -- Extracted mentions (one video can mention multiple tickers)
+  CREATE TABLE IF NOT EXISTS mentions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    sentiment TEXT NOT NULL CHECK (sentiment IN ('bullish', 'bearish')),
+    confidence REAL NOT NULL CHECK (confidence >= 0 AND confidence <= 1),
+    reasoning TEXT,
+    extracted_at TEXT NOT NULL,
+    FOREIGN KEY (video_id) REFERENCES videos(id)
+  );
+
+  -- Daily price data for tickers we care about
+  CREATE TABLE IF NOT EXISTS prices (
+    ticker TEXT NOT NULL,
+    date TEXT NOT NULL,
+    close REAL NOT NULL,
+    PRIMARY KEY (ticker, date)
+  );
+
+  -- Accuracy outcomes (populated 14 days after video)
+  CREATE TABLE IF NOT EXISTS outcomes (
+    mention_id INTEGER PRIMARY KEY,
+    price_at_video REAL NOT NULL,
+    price_at_check REAL NOT NULL,
+    pct_change REAL NOT NULL,
+    correct INTEGER NOT NULL,
+    scored_at TEXT NOT NULL,
+    FOREIGN KEY (mention_id) REFERENCES mentions(id)
+  );
+
+  -- Daily computed features per channel
+  CREATE TABLE IF NOT EXISTS channel_features (
+    channel_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    accuracy_7d REAL,
+    accuracy_30d REAL,
+    accuracy_90d REAL,
+    accuracy_180d REAL,
+    videos_7d INTEGER NOT NULL,
+    videos_30d INTEGER NOT NULL,
+    mentions_per_video_7d REAL,
+    mentions_per_video_30d REAL,
+    avg_confidence_7d REAL,
+    confidence_accuracy_corr_30d REAL,
+    accuracy_stddev_30d REAL,
+    sentiment_ratio_7d REAL,
+    unique_tickers_7d INTEGER NOT NULL,
+    unique_tickers_30d INTEGER NOT NULL,
+    PRIMARY KEY (channel_id, date),
+    FOREIGN KEY (channel_id) REFERENCES channels(id)
+  );
+
+  -- Indexes for common queries
+  CREATE INDEX IF NOT EXISTS idx_videos_channel ON videos(channel_id);
+  CREATE INDEX IF NOT EXISTS idx_videos_published ON videos(published_at);
+  CREATE INDEX IF NOT EXISTS idx_mentions_video ON mentions(video_id);
+  CREATE INDEX IF NOT EXISTS idx_mentions_ticker ON mentions(ticker);
+  CREATE INDEX IF NOT EXISTS idx_prices_date ON prices(date);
+  CREATE INDEX IF NOT EXISTS idx_channel_features_date ON channel_features(date);
+`;
+
+export function createDatabase(path: string): Database.Database {
+  const db = new Database(path);
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+  db.exec(SCHEMA);
+  return db;
+}
+
+export function closeDatabase(db: Database.Database): void {
+  db.close();
+}
