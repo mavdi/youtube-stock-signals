@@ -106,3 +106,9 @@ export async function getVideoTranscript(videoId: string): Promise<{
     };
   }
 }
+
+import { loadChannels, type ChannelConfig } from '../config/channels.js';
+
+export async function loadChannelConfig(path: string): Promise<ChannelConfig[]> {
+  return loadChannels(path);
+}
