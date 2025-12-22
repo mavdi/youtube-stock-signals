@@ -4,3 +4,6 @@ dist
 .env
 .env.local
 .worktrees/
+# Playwright
+playwright-report/
+test-results/
