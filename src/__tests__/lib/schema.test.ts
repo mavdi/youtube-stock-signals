@@ -147,4 +147,35 @@ describe('schema validation', () => {
     };
     expect(() => mentionSchema.parse(mention)).toThrow();
   });
+
+  it('rejects empty string for price ticker', () => {
+    const price = {
+      ticker: '', // empty string not allowed
+      date: '2024-01-01',
+      close: 100.0,
+    };
+    expect(() => priceSchema.parse(price)).toThrow();
+  });
+
+  it('rejects empty string for channelFeatures channelId', () => {
+    const features = {
+      channelId: '', // empty string not allowed
+      date: '2024-01-01',
+      accuracy7d: 0.75,
+      accuracy30d: 0.80,
+      accuracy90d: null,
+      accuracy180d: null,
+      videos7d: 5,
+      videos30d: 20,
+      mentionsPerVideo7d: 2.5,
+      mentionsPerVideo30d: 2.0,
+      avgConfidence7d: 0.85,
+      confidenceAccuracyCorr30d: null,
+      accuracyStddev30d: null,
+      sentimentRatio7d: 0.6,
+      uniqueTickers7d: 10,
+      uniqueTickers30d: 25,
+    };
+    expect(() => channelFeaturesSchema.parse(features)).toThrow();
+  });
 });

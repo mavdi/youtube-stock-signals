@@ -170,4 +170,38 @@ describe('database setup', () => {
       .get(mentionId);
     expect(outcomeAfter).toBeUndefined();
   });
+
+  it('cascades delete from channel to channel_features', () => {
+    db = createDatabase(TEST_DB_PATH);
+
+    // Insert test channel
+    db.prepare('INSERT INTO channels (id, name, added_at) VALUES (?, ?, ?)').run(
+      'test-channel',
+      'Test Channel',
+      '2024-01-01T00:00:00Z'
+    );
+
+    // Insert channel features
+    db.prepare(`
+      INSERT INTO channel_features (
+        channel_id, date, accuracy_7d, accuracy_30d, videos_7d, videos_30d,
+        unique_tickers_7d, unique_tickers_30d
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run('test-channel', '2024-01-01', 0.75, 0.80, 5, 20, 10, 25);
+
+    // Verify features exist
+    const featuresBefore = db
+      .prepare('SELECT * FROM channel_features WHERE channel_id = ?')
+      .get('test-channel');
+    expect(featuresBefore).toBeDefined();
+
+    // Delete channel
+    db.prepare('DELETE FROM channels WHERE id = ?').run('test-channel');
+
+    // Verify features were also deleted
+    const featuresAfter = db
+      .prepare('SELECT * FROM channel_features WHERE channel_id = ?')
+      .get('test-channel');
+    expect(featuresAfter).toBeUndefined();
+  });
 });

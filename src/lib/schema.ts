@@ -33,7 +33,7 @@ export type Mention = z.infer<typeof mentionSchema>;
 
 // Price schema
 export const priceSchema = z.object({
-  ticker: z.string().toUpperCase(),
+  ticker: z.string().min(1).toUpperCase(),
   date: z.string(), // YYYY-MM-DD
   close: z.number(),
 });
@@ -52,7 +52,7 @@ export type Outcome = z.infer<typeof outcomeSchema>;
 
 // Channel features schema
 export const channelFeaturesSchema = z.object({
-  channelId: z.string(),
+  channelId: z.string().min(1),
   date: z.string(), // YYYY-MM-DD
   accuracy7d: z.number().nullable(),
   accuracy30d: z.number().nullable(),
@@ -74,7 +74,7 @@ export type ChannelFeatures = z.infer<typeof channelFeaturesSchema>;
 // LLM extraction output schema
 export const extractionResultSchema = z.array(
   z.object({
-    ticker: z.string().toUpperCase(),
+    ticker: z.string().min(1).toUpperCase(),
     sentiment: z.enum(['bullish', 'bearish']),
     confidence: z.number().min(0).max(1),
     reasoning: z.string().optional(),
