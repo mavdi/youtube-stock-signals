@@ -20,7 +20,7 @@ interface BackfillActivities {
   // Database
   getVideo(videoId: string): Promise<Video | null>;
   saveVideo(video: Video): Promise<void>;
-  saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<void>;
+  saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<number[]>;
   markVideoProcessed(videoId: string, processedAt: string): Promise<void>;
 
   // LLM
@@ -30,8 +30,7 @@ interface BackfillActivities {
   fetchPriceRange(
     ticker: string,
     startDate: string,
-    endDate: string,
-    apiKey: string
+    endDate: string
   ): Promise<Price[]>;
   savePrices(prices: Price[]): Promise<void>;
   getPrice(ticker: string, date: string): Promise<Price | null>;
@@ -54,7 +53,6 @@ export interface BackfillInput {
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
   maxVideos: number;
-  tiingoApiKey: string;
   checkDays: number;
   thresholdPct: number;
 }
@@ -76,7 +74,6 @@ export async function backfillWorkflow(input: BackfillInput): Promise<BackfillRe
     startDate,
     endDate,
     maxVideos,
-    tiingoApiKey,
     checkDays,
     thresholdPct,
   } = input;
@@ -169,7 +166,7 @@ export async function backfillWorkflow(input: BackfillInput): Promise<BackfillRe
         extractedAt: new Date().toISOString(),
       }));
 
-      await activities.saveMentions(mentions);
+      const mentionIds = await activities.saveMentions(mentions);
       totalMentionsExtracted += extractedMentions.length;
 
       // Fetch and save historical prices for each ticker
@@ -181,8 +178,7 @@ export async function backfillWorkflow(input: BackfillInput): Promise<BackfillRe
         const prices = await activities.fetchPriceRange(
           ticker,
           videoDate,
-          scoreDate,
-          tiingoApiKey
+          scoreDate
         );
 
         if (prices.length > 0) {
@@ -206,7 +202,7 @@ export async function backfillWorkflow(input: BackfillInput): Promise<BackfillRe
           });
 
           await activities.saveOutcome({
-            mentionId: i + 1, // Placeholder - actual ID from DB
+            mentionId: mentionIds[i],
             priceAtVideo: priceAtVideo.close,
             priceAtCheck: priceAtCheck.close,
             pctChange: result.pctChange,

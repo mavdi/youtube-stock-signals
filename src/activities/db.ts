@@ -1,4 +1,10 @@
 import Database from 'better-sqlite3';
+import {
+  videoSchema,
+  mentionSchema,
+  outcomeSchema,
+  channelFeaturesSchema,
+} from '../lib/schema.js';
 import type {
   Channel,
   Video,
@@ -141,7 +147,7 @@ export interface DbActivities {
   getUnprocessedVideos(): Promise<Video[]>;
 
   // Mention operations
-  saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<void>;
+  saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<number[]>;
   getMentionsForVideo(videoId: string): Promise<Mention[]>;
   getUnscoredMentions(cutoffDate: string): Promise<Mention[]>;
   getRecentMentionTickers(days: number): Promise<string[]>;
@@ -382,6 +388,7 @@ export function createDbActivities(db: Database.Database): DbActivities {
 
     // Video operations
     async saveVideo(video: Video): Promise<void> {
+      videoSchema.parse(video); // Validate before insert
       saveVideoStmt.run(video);
     },
 
@@ -403,13 +410,23 @@ export function createDbActivities(db: Database.Database): DbActivities {
     },
 
     // Mention operations
-    async saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<void> {
+    async saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<number[]> {
+      const ids: number[] = [];
+
+      // Validate all mentions before inserting
+      for (const mention of mentions) {
+        mentionSchema.omit({ id: true }).parse(mention);
+      }
+
       const insertMany = db.transaction((items: Omit<Mention, 'id'>[]) => {
         for (const mention of items) {
-          saveMentionStmt.run(mention);
+          const result = saveMentionStmt.run(mention);
+          ids.push(result.lastInsertRowid as number);
         }
       });
+
       insertMany(mentions);
+      return ids;
     },
 
     async getMentionsForVideo(videoId: string): Promise<Mention[]> {
@@ -461,6 +478,7 @@ export function createDbActivities(db: Database.Database): DbActivities {
 
     // Outcome operations
     async saveOutcome(outcome: Outcome): Promise<void> {
+      outcomeSchema.parse(outcome); // Validate before insert
       saveOutcomeStmt.run({
         mentionId: outcome.mentionId,
         priceAtVideo: outcome.priceAtVideo,
@@ -495,6 +513,7 @@ export function createDbActivities(db: Database.Database): DbActivities {
     },
 
     async saveChannelFeatures(features: ChannelFeatures): Promise<void> {
+      channelFeaturesSchema.parse(features); // Validate before insert
       saveChannelFeaturesStmt.run(features);
     },
 

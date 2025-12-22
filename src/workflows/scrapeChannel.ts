@@ -3,6 +3,15 @@ import type { YouTubeVideo } from '../lib/youtube-types.js';
 import type { Video } from '../lib/schema.js';
 import { extractVideoWorkflow } from './extractVideo.js';
 
+/**
+ * Normalize any date string to UTC date (YYYY-MM-DD).
+ * Handles both ISO strings and date-only strings.
+ */
+function normalizeToUTCDate(dateStr: string): string {
+  const date = new Date(dateStr);
+  return date.toISOString().split('T')[0];
+}
+
 interface ScrapeActivities {
   listChannelVideos(channelId: string, maxVideos: number): Promise<YouTubeVideo[]>;
   getLatestVideoDate(channelId: string): Promise<string | null>;
@@ -55,9 +64,9 @@ export async function scrapeChannelWorkflow(
   const videos = await activities.listChannelVideos(channelId, maxVideos);
   log.info('Fetched videos from YouTube', { channelId, count: videos.length });
 
-  // Filter to only new videos
+  // Filter to only new videos using normalized dates to avoid timezone issues
   const newVideos = latestDate
-    ? videos.filter((v) => new Date(v.publishedAt) > new Date(latestDate))
+    ? videos.filter((v) => normalizeToUTCDate(v.publishedAt) > normalizeToUTCDate(latestDate))
     : videos;
 
   log.info('New videos to save', { channelId, count: newVideos.length });

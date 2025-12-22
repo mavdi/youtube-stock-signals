@@ -40,7 +40,6 @@ describe('trackPricesWorkflow', () => {
       env.client.workflow.execute(trackPricesWorkflow, {
         args: [{
           date: '2024-12-15',
-          tiingoApiKey: 'test-key',
           lookbackDays: 30,
         }],
         taskQueue: 'test',
@@ -71,7 +70,6 @@ describe('trackPricesWorkflow', () => {
       env.client.workflow.execute(trackPricesWorkflow, {
         args: [{
           date: '2024-12-15',
-          tiingoApiKey: 'test-key',
           lookbackDays: 30,
         }],
         taskQueue: 'test',
@@ -106,7 +104,6 @@ describe('trackPricesWorkflow', () => {
       env.client.workflow.execute(trackPricesWorkflow, {
         args: [{
           date: '2024-12-15',
-          tiingoApiKey: 'test-key',
           lookbackDays: 30,
           batchSize: 10,
           batchDelayMs: 0,

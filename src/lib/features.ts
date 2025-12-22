@@ -42,7 +42,8 @@ export function calculateConfidenceAccuracyCorrelation(
   const confidences = scored.map((m) => m.confidence);
   const outcomes = scored.map((m) => (m.correct ? 1 : 0));
 
-  return pearsonCorrelation(confidences, outcomes);
+  const correlation = pearsonCorrelation(confidences, outcomes);
+  return correlation === 0 && scored.length < 3 ? null : correlation;
 }
 
 export function calculateAccuracyStdDev(
@@ -57,8 +58,10 @@ export function calculateAccuracyStdDev(
   return Math.sqrt(variance);
 }
 
-function pearsonCorrelation(x: number[], y: number[]): number | null {
-  if (x.length !== y.length || x.length < 2) return null;
+export function pearsonCorrelation(x: number[], y: number[]): number {
+  if (x.length !== y.length || x.length === 0) {
+    return 0;
+  }
 
   const n = x.length;
   const sumX = x.reduce((a, b) => a + b, 0);
@@ -72,7 +75,10 @@ function pearsonCorrelation(x: number[], y: number[]): number | null {
     (n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY)
   );
 
-  if (denominator === 0) return null;
+  // Handle zero variance (all values identical)
+  if (denominator === 0) {
+    return 0;
+  }
 
   return numerator / denominator;
 }

@@ -3,7 +3,7 @@ import type { Price } from '../lib/schema.js';
 
 interface PriceActivities {
   getRecentMentionTickers(days: number): Promise<string[]>;
-  fetchDailyPrices(tickers: string[], date: string, apiKey: string): Promise<Price[]>;
+  fetchDailyPrices(tickers: string[], date: string): Promise<Price[]>;
   savePrices(prices: Price[]): Promise<void>;
 }
 
@@ -18,7 +18,6 @@ const activities = proxyActivities<PriceActivities>({
 
 export interface TrackPricesInput {
   date: string; // YYYY-MM-DD
-  tiingoApiKey: string;
   lookbackDays: number;
   batchSize?: number;
   batchDelayMs?: number;
@@ -35,7 +34,6 @@ export async function trackPricesWorkflow(
 ): Promise<TrackPricesResult> {
   const {
     date,
-    tiingoApiKey,
     lookbackDays,
     batchSize = 10,
     batchDelayMs = 5000,
@@ -62,7 +60,7 @@ export async function trackPricesWorkflow(
     const batch = tickers.slice(i, i + batchSize);
     log.info('Processing batch', { batchIndex: Math.floor(i / batchSize), batchSize: batch.length });
 
-    const prices = await activities.fetchDailyPrices(batch, date, tiingoApiKey);
+    const prices = await activities.fetchDailyPrices(batch, date);
     allPrices.push(...prices);
 
     // Delay between batches (except for last batch)

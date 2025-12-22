@@ -41,6 +41,15 @@ export function getConfig(): Config {
 
   const parsed = envSchema.parse(process.env);
 
+  // Additional validation for accuracy settings
+  if (parsed.ACCURACY_CHECK_DAYS <= 0) {
+    throw new Error('ACCURACY_CHECK_DAYS must be a positive integer');
+  }
+
+  if (parsed.ACCURACY_THRESHOLD_PCT < 0) {
+    throw new Error('ACCURACY_THRESHOLD_PCT must be non-negative');
+  }
+
   cachedConfig = {
     tiingoApiKey: parsed.TIINGO_API_KEY,
     databasePath: parsed.DATABASE_PATH,

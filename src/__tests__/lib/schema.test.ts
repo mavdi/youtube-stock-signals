@@ -69,4 +69,82 @@ describe('schema validation', () => {
     };
     expect(() => mentionSchema.parse(mention)).toThrow();
   });
+
+  it('rejects empty string for channel id', () => {
+    const channel = {
+      id: '', // empty string not allowed
+      name: 'Test Channel',
+      addedAt: new Date().toISOString(),
+    };
+    expect(() => channelSchema.parse(channel)).toThrow();
+  });
+
+  it('rejects empty string for channel name', () => {
+    const channel = {
+      id: 'UC123',
+      name: '', // empty string not allowed
+      addedAt: new Date().toISOString(),
+    };
+    expect(() => channelSchema.parse(channel)).toThrow();
+  });
+
+  it('rejects empty string for video id', () => {
+    const video = {
+      id: '', // empty string not allowed
+      channelId: 'UC123',
+      title: 'Test Video',
+      publishedAt: new Date().toISOString(),
+      transcript: null,
+      processedAt: null,
+    };
+    expect(() => videoSchema.parse(video)).toThrow();
+  });
+
+  it('rejects empty string for video channelId', () => {
+    const video = {
+      id: 'vid123',
+      channelId: '', // empty string not allowed
+      title: 'Test Video',
+      publishedAt: new Date().toISOString(),
+      transcript: null,
+      processedAt: null,
+    };
+    expect(() => videoSchema.parse(video)).toThrow();
+  });
+
+  it('rejects empty string for video title', () => {
+    const video = {
+      id: 'vid123',
+      channelId: 'UC123',
+      title: '', // empty string not allowed
+      publishedAt: new Date().toISOString(),
+      transcript: null,
+      processedAt: null,
+    };
+    expect(() => videoSchema.parse(video)).toThrow();
+  });
+
+  it('rejects empty string for mention ticker', () => {
+    const mention = {
+      id: 1,
+      videoId: 'abc123',
+      ticker: '', // empty string not allowed
+      sentiment: 'bullish',
+      confidence: 0.85,
+      extractedAt: new Date().toISOString(),
+    };
+    expect(() => mentionSchema.parse(mention)).toThrow();
+  });
+
+  it('rejects empty string for mention videoId', () => {
+    const mention = {
+      id: 1,
+      videoId: '', // empty string not allowed
+      ticker: 'AAPL',
+      sentiment: 'bullish',
+      confidence: 0.85,
+      extractedAt: new Date().toISOString(),
+    };
+    expect(() => mentionSchema.parse(mention)).toThrow();
+  });
 });

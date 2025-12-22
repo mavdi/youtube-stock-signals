@@ -11,7 +11,25 @@ import { createDbActivities } from './activities/db.js';
 import { extractMentionsFromTranscript } from './activities/ollama.js';
 import { fetchDailyPrices, fetchPriceRange } from './activities/tiingo.js';
 
+/**
+ * Validates that all required environment variables are set
+ * @throws {Error} if any required environment variables are missing
+ */
+function validateRequiredEnv(): void {
+  const required = ['TIINGO_API_KEY'];
+  const missing = required.filter(key => !process.env[key]);
+
+  if (missing.length > 0) {
+    throw new Error(
+      `Missing required environment variables: ${missing.join(', ')}`
+    );
+  }
+}
+
 async function run() {
+  // Validate required environment variables before starting
+  validateRequiredEnv();
+
   const config = getConfig();
 
   // Initialize database

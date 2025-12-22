@@ -15,7 +15,6 @@ export interface BackfillAllInput {
   startDate: string;
   endDate: string;
   maxVideosPerChannel: number;
-  tiingoApiKey: string;
   checkDays: number;
   thresholdPct: number;
 }
@@ -36,7 +35,6 @@ export async function backfillAllWorkflow(
     startDate,
     endDate,
     maxVideosPerChannel,
-    tiingoApiKey,
     checkDays,
     thresholdPct,
   } = input;
@@ -59,7 +57,6 @@ export async function backfillAllWorkflow(
           startDate,
           endDate,
           maxVideos: maxVideosPerChannel,
-          tiingoApiKey,
           checkDays,
           thresholdPct,
         }],

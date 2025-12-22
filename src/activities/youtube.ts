@@ -5,6 +5,22 @@ import type { YouTubeVideo } from '../lib/youtube-types.js';
 const execAsync = promisify(exec);
 
 /**
+ * Regular expression for validating YouTube IDs
+ * YouTube IDs can only contain alphanumeric characters, underscores, and hyphens
+ */
+const YOUTUBE_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
+
+/**
+ * Validates a YouTube ID to prevent command injection
+ * @throws {Error} if the ID contains invalid characters
+ */
+function validateYouTubeId(id: string, type: 'channel' | 'video'): void {
+  if (!YOUTUBE_ID_REGEX.test(id)) {
+    throw new Error(`Invalid YouTube ${type} ID: ${id}`);
+  }
+}
+
+/**
  * Converts yt-dlp upload_date format (YYYYMMDD) to ISO 8601
  */
 function parseUploadDate(uploadDate: string): string {
@@ -51,6 +67,7 @@ export async function listChannelVideos(
   channelId: string,
   maxVideos: number
 ): Promise<YouTubeVideo[]> {
+  validateYouTubeId(channelId, 'channel');
   const url = `https://www.youtube.com/channel/${channelId}/videos`;
 
   const cmd = `yt-dlp --flat-playlist --dump-json --playlist-end ${maxVideos} "${url}"`;
@@ -94,6 +111,7 @@ export async function listChannelVideosInRange(
   endDate: string,
   maxVideos: number
 ): Promise<YouTubeVideo[]> {
+  validateYouTubeId(channelId, 'channel');
   const cmd = [
     'yt-dlp',
     '--flat-playlist',
@@ -137,6 +155,7 @@ export async function getVideoTranscript(videoId: string): Promise<{
   videoId: string;
   text: string | null;
 }> {
+  validateYouTubeId(videoId, 'video');
   const url = `https://www.youtube.com/watch?v=${videoId}`;
 
   const cmd = `yt-dlp --write-auto-sub --sub-lang en --skip-download --print "%(subtitles)s" "${url}"`;

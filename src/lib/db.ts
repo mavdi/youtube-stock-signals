@@ -16,7 +16,7 @@ const SCHEMA = `
     published_at TEXT NOT NULL,
     transcript TEXT,
     processed_at TEXT,
-    FOREIGN KEY (channel_id) REFERENCES channels(id)
+    FOREIGN KEY (channel_id) REFERENCES channels(id) ON DELETE CASCADE
   );
 
   -- Extracted mentions (one video can mention multiple tickers)
@@ -28,7 +28,7 @@ const SCHEMA = `
     confidence REAL NOT NULL CHECK (confidence >= 0 AND confidence <= 1),
     reasoning TEXT,
     extracted_at TEXT NOT NULL,
-    FOREIGN KEY (video_id) REFERENCES videos(id)
+    FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
   );
 
   -- Daily price data for tickers we care about
@@ -47,7 +47,7 @@ const SCHEMA = `
     pct_change REAL NOT NULL,
     correct INTEGER NOT NULL,
     scored_at TEXT NOT NULL,
-    FOREIGN KEY (mention_id) REFERENCES mentions(id)
+    FOREIGN KEY (mention_id) REFERENCES mentions(id) ON DELETE CASCADE
   );
 
   -- Daily computed features per channel
@@ -69,7 +69,7 @@ const SCHEMA = `
     unique_tickers_7d INTEGER NOT NULL,
     unique_tickers_30d INTEGER NOT NULL,
     PRIMARY KEY (channel_id, date),
-    FOREIGN KEY (channel_id) REFERENCES channels(id)
+    FOREIGN KEY (channel_id) REFERENCES channels(id) ON DELETE CASCADE
   );
 
   -- Indexes for common queries
