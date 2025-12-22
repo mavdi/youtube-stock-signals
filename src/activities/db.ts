@@ -1,0 +1,440 @@
+import Database from 'better-sqlite3';
+import type {
+  Channel,
+  Video,
+  Mention,
+  Price,
+  Outcome,
+  ChannelFeatures,
+} from '../lib/schema.js';
+
+// Define the snake_case versions used in the database
+interface ChannelRow {
+  id: string;
+  name: string;
+  added_at: string;
+}
+
+interface VideoRow {
+  id: string;
+  channel_id: string;
+  title: string;
+  published_at: string;
+  transcript: string | null;
+  processed_at: string | null;
+}
+
+interface MentionRow {
+  id: number;
+  video_id: string;
+  ticker: string;
+  sentiment: 'bullish' | 'bearish';
+  confidence: number;
+  reasoning: string | null;
+  extracted_at: string;
+}
+
+interface OutcomeRow {
+  mention_id: number;
+  price_at_video: number;
+  price_at_check: number;
+  pct_change: number;
+  correct: number;
+  scored_at: string;
+}
+
+interface ChannelFeaturesRow {
+  channel_id: string;
+  date: string;
+  accuracy_7d: number | null;
+  accuracy_30d: number | null;
+  accuracy_90d: number | null;
+  accuracy_180d: number | null;
+  videos_7d: number;
+  videos_30d: number;
+  mentions_per_video_7d: number | null;
+  mentions_per_video_30d: number | null;
+  avg_confidence_7d: number | null;
+  confidence_accuracy_corr_30d: number | null;
+  accuracy_stddev_30d: number | null;
+  sentiment_ratio_7d: number | null;
+  unique_tickers_7d: number;
+  unique_tickers_30d: number;
+}
+
+// Helper functions to convert between camelCase and snake_case
+function channelRowToChannel(row: ChannelRow): Channel {
+  return {
+    id: row.id,
+    name: row.name,
+    addedAt: row.added_at,
+  };
+}
+
+function videoRowToVideo(row: VideoRow): Video {
+  return {
+    id: row.id,
+    channelId: row.channel_id,
+    title: row.title,
+    publishedAt: row.published_at,
+    transcript: row.transcript,
+    processedAt: row.processed_at,
+  };
+}
+
+function mentionRowToMention(row: MentionRow): Mention {
+  return {
+    id: row.id,
+    videoId: row.video_id,
+    ticker: row.ticker,
+    sentiment: row.sentiment,
+    confidence: row.confidence,
+    reasoning: row.reasoning,
+    extractedAt: row.extracted_at,
+  };
+}
+
+function outcomeRowToOutcome(row: OutcomeRow): Outcome {
+  return {
+    mentionId: row.mention_id,
+    priceAtVideo: row.price_at_video,
+    priceAtCheck: row.price_at_check,
+    pctChange: row.pct_change,
+    correct: row.correct === 1,
+    scoredAt: row.scored_at,
+  };
+}
+
+function channelFeaturesRowToChannelFeatures(
+  row: ChannelFeaturesRow
+): ChannelFeatures {
+  return {
+    channelId: row.channel_id,
+    date: row.date,
+    accuracy7d: row.accuracy_7d,
+    accuracy30d: row.accuracy_30d,
+    accuracy90d: row.accuracy_90d,
+    accuracy180d: row.accuracy_180d,
+    videos7d: row.videos_7d,
+    videos30d: row.videos_30d,
+    mentionsPerVideo7d: row.mentions_per_video_7d,
+    mentionsPerVideo30d: row.mentions_per_video_30d,
+    avgConfidence7d: row.avg_confidence_7d,
+    confidenceAccuracyCorr30d: row.confidence_accuracy_corr_30d,
+    accuracyStddev30d: row.accuracy_stddev_30d,
+    sentimentRatio7d: row.sentiment_ratio_7d,
+    uniqueTickers7d: row.unique_tickers_7d,
+    uniqueTickers30d: row.unique_tickers_30d,
+  };
+}
+
+export interface DbActivities {
+  // Channel operations
+  upsertChannel(channel: Channel): Promise<void>;
+  getChannel(id: string): Promise<Channel | null>;
+  getAllChannels(): Promise<Channel[]>;
+
+  // Video operations
+  saveVideo(video: Video): Promise<void>;
+  getVideo(id: string): Promise<Video | null>;
+  getLatestVideoDate(channelId: string): Promise<string | null>;
+  getUnprocessedVideos(): Promise<Video[]>;
+
+  // Mention operations
+  saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<void>;
+  getMentionsForVideo(videoId: string): Promise<Mention[]>;
+  getUnscoredMentions(cutoffDate: string): Promise<Mention[]>;
+
+  // Price operations
+  savePrice(price: Price): Promise<void>;
+  savePrices(prices: Price[]): Promise<void>;
+  getPrice(ticker: string, date: string): Promise<Price | null>;
+
+  // Outcome operations
+  saveOutcome(outcome: Outcome): Promise<void>;
+  getOutcome(mentionId: number): Promise<Outcome | null>;
+
+  // Channel features operations
+  saveChannelFeatures(features: ChannelFeatures): Promise<void>;
+  getChannelFeatures(
+    channelId: string,
+    date: string
+  ): Promise<ChannelFeatures | null>;
+  getLatestChannelFeatures(channelId: string): Promise<ChannelFeatures | null>;
+}
+
+export function createDbActivities(db: Database.Database): DbActivities {
+  // Prepared statements for channels
+  const upsertChannelStmt = db.prepare(`
+    INSERT INTO channels (id, name, added_at)
+    VALUES (@id, @name, @addedAt)
+    ON CONFLICT(id) DO UPDATE SET
+      name = @name
+  `);
+
+  const getChannelStmt = db.prepare<[string]>(`
+    SELECT id, name, added_at FROM channels WHERE id = ?
+  `);
+
+  const getAllChannelsStmt = db.prepare(`
+    SELECT id, name, added_at FROM channels
+  `);
+
+  // Prepared statements for videos
+  const saveVideoStmt = db.prepare(`
+    INSERT INTO videos (id, channel_id, title, published_at, transcript, processed_at)
+    VALUES (@id, @channelId, @title, @publishedAt, @transcript, @processedAt)
+    ON CONFLICT(id) DO UPDATE SET
+      title = @title,
+      transcript = @transcript,
+      processed_at = @processedAt
+  `);
+
+  const getVideoStmt = db.prepare<[string]>(`
+    SELECT id, channel_id, title, published_at, transcript, processed_at
+    FROM videos WHERE id = ?
+  `);
+
+  const getLatestVideoDateStmt = db.prepare<[string]>(`
+    SELECT published_at FROM videos
+    WHERE channel_id = ?
+    ORDER BY published_at DESC
+    LIMIT 1
+  `);
+
+  const getUnprocessedVideosStmt = db.prepare(`
+    SELECT id, channel_id, title, published_at, transcript, processed_at
+    FROM videos
+    WHERE transcript IS NOT NULL AND processed_at IS NULL
+  `);
+
+  // Prepared statements for mentions
+  const saveMentionStmt = db.prepare(`
+    INSERT INTO mentions (video_id, ticker, sentiment, confidence, reasoning, extracted_at)
+    VALUES (@videoId, @ticker, @sentiment, @confidence, @reasoning, @extractedAt)
+  `);
+
+  const getMentionsForVideoStmt = db.prepare<[string]>(`
+    SELECT id, video_id, ticker, sentiment, confidence, reasoning, extracted_at
+    FROM mentions WHERE video_id = ?
+  `);
+
+  const getUnscoredMentionsStmt = db.prepare<[string]>(`
+    SELECT m.id, m.video_id, m.ticker, m.sentiment, m.confidence, m.reasoning, m.extracted_at
+    FROM mentions m
+    JOIN videos v ON m.video_id = v.id
+    LEFT JOIN outcomes o ON m.id = o.mention_id
+    WHERE o.mention_id IS NULL
+    AND v.published_at <= ?
+  `);
+
+  // Prepared statements for prices
+  const savePriceStmt = db.prepare(`
+    INSERT INTO prices (ticker, date, close)
+    VALUES (@ticker, @date, @close)
+    ON CONFLICT(ticker, date) DO UPDATE SET
+      close = @close
+  `);
+
+  const getPriceStmt = db.prepare<[string, string]>(`
+    SELECT ticker, date, close FROM prices
+    WHERE ticker = ? AND date = ?
+  `);
+
+  // Prepared statements for outcomes
+  const saveOutcomeStmt = db.prepare(`
+    INSERT INTO outcomes (mention_id, price_at_video, price_at_check, pct_change, correct, scored_at)
+    VALUES (@mentionId, @priceAtVideo, @priceAtCheck, @pctChange, @correct, @scoredAt)
+    ON CONFLICT(mention_id) DO UPDATE SET
+      price_at_video = @priceAtVideo,
+      price_at_check = @priceAtCheck,
+      pct_change = @pctChange,
+      correct = @correct,
+      scored_at = @scoredAt
+  `);
+
+  const getOutcomeStmt = db.prepare<[number]>(`
+    SELECT mention_id, price_at_video, price_at_check, pct_change, correct, scored_at
+    FROM outcomes WHERE mention_id = ?
+  `);
+
+  // Prepared statements for channel features
+  const saveChannelFeaturesStmt = db.prepare(`
+    INSERT INTO channel_features (
+      channel_id, date,
+      accuracy_7d, accuracy_30d, accuracy_90d, accuracy_180d,
+      videos_7d, videos_30d,
+      mentions_per_video_7d, mentions_per_video_30d,
+      avg_confidence_7d, confidence_accuracy_corr_30d, accuracy_stddev_30d,
+      sentiment_ratio_7d, unique_tickers_7d, unique_tickers_30d
+    )
+    VALUES (
+      @channelId, @date,
+      @accuracy7d, @accuracy30d, @accuracy90d, @accuracy180d,
+      @videos7d, @videos30d,
+      @mentionsPerVideo7d, @mentionsPerVideo30d,
+      @avgConfidence7d, @confidenceAccuracyCorr30d, @accuracyStddev30d,
+      @sentimentRatio7d, @uniqueTickers7d, @uniqueTickers30d
+    )
+    ON CONFLICT(channel_id, date) DO UPDATE SET
+      accuracy_7d = @accuracy7d,
+      accuracy_30d = @accuracy30d,
+      accuracy_90d = @accuracy90d,
+      accuracy_180d = @accuracy180d,
+      videos_7d = @videos7d,
+      videos_30d = @videos30d,
+      mentions_per_video_7d = @mentionsPerVideo7d,
+      mentions_per_video_30d = @mentionsPerVideo30d,
+      avg_confidence_7d = @avgConfidence7d,
+      confidence_accuracy_corr_30d = @confidenceAccuracyCorr30d,
+      accuracy_stddev_30d = @accuracyStddev30d,
+      sentiment_ratio_7d = @sentimentRatio7d,
+      unique_tickers_7d = @uniqueTickers7d,
+      unique_tickers_30d = @uniqueTickers30d
+  `);
+
+  const getChannelFeaturesStmt = db.prepare<[string, string]>(`
+    SELECT
+      channel_id, date,
+      accuracy_7d, accuracy_30d, accuracy_90d, accuracy_180d,
+      videos_7d, videos_30d,
+      mentions_per_video_7d, mentions_per_video_30d,
+      avg_confidence_7d, confidence_accuracy_corr_30d, accuracy_stddev_30d,
+      sentiment_ratio_7d, unique_tickers_7d, unique_tickers_30d
+    FROM channel_features
+    WHERE channel_id = ? AND date = ?
+  `);
+
+  const getLatestChannelFeaturesStmt = db.prepare<[string]>(`
+    SELECT
+      channel_id, date,
+      accuracy_7d, accuracy_30d, accuracy_90d, accuracy_180d,
+      videos_7d, videos_30d,
+      mentions_per_video_7d, mentions_per_video_30d,
+      avg_confidence_7d, confidence_accuracy_corr_30d, accuracy_stddev_30d,
+      sentiment_ratio_7d, unique_tickers_7d, unique_tickers_30d
+    FROM channel_features
+    WHERE channel_id = ?
+    ORDER BY date DESC
+    LIMIT 1
+  `);
+
+  return {
+    // Channel operations
+    async upsertChannel(channel: Channel): Promise<void> {
+      upsertChannelStmt.run(channel);
+    },
+
+    async getChannel(id: string): Promise<Channel | null> {
+      const row = getChannelStmt.get(id) as ChannelRow | undefined;
+      return row ? channelRowToChannel(row) : null;
+    },
+
+    async getAllChannels(): Promise<Channel[]> {
+      const rows = getAllChannelsStmt.all() as ChannelRow[];
+      return rows.map(channelRowToChannel);
+    },
+
+    // Video operations
+    async saveVideo(video: Video): Promise<void> {
+      saveVideoStmt.run(video);
+    },
+
+    async getVideo(id: string): Promise<Video | null> {
+      const row = getVideoStmt.get(id) as VideoRow | undefined;
+      return row ? videoRowToVideo(row) : null;
+    },
+
+    async getLatestVideoDate(channelId: string): Promise<string | null> {
+      const row = getLatestVideoDateStmt.get(channelId) as
+        | { published_at: string }
+        | undefined;
+      return row ? row.published_at : null;
+    },
+
+    async getUnprocessedVideos(): Promise<Video[]> {
+      const rows = getUnprocessedVideosStmt.all() as VideoRow[];
+      return rows.map(videoRowToVideo);
+    },
+
+    // Mention operations
+    async saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<void> {
+      const insertMany = db.transaction((items: Omit<Mention, 'id'>[]) => {
+        for (const mention of items) {
+          saveMentionStmt.run(mention);
+        }
+      });
+      insertMany(mentions);
+    },
+
+    async getMentionsForVideo(videoId: string): Promise<Mention[]> {
+      const rows = getMentionsForVideoStmt.all(videoId) as MentionRow[];
+      return rows.map(mentionRowToMention);
+    },
+
+    async getUnscoredMentions(cutoffDate: string): Promise<Mention[]> {
+      const rows = getUnscoredMentionsStmt.all(cutoffDate) as MentionRow[];
+      return rows.map(mentionRowToMention);
+    },
+
+    // Price operations
+    async savePrice(price: Price): Promise<void> {
+      savePriceStmt.run(price);
+    },
+
+    async savePrices(prices: Price[]): Promise<void> {
+      const insertMany = db.transaction((items: Price[]) => {
+        for (const price of items) {
+          savePriceStmt.run(price);
+        }
+      });
+      insertMany(prices);
+    },
+
+    async getPrice(ticker: string, date: string): Promise<Price | null> {
+      const row = getPriceStmt.get(ticker, date) as Price | undefined;
+      return row || null;
+    },
+
+    // Outcome operations
+    async saveOutcome(outcome: Outcome): Promise<void> {
+      saveOutcomeStmt.run({
+        mentionId: outcome.mentionId,
+        priceAtVideo: outcome.priceAtVideo,
+        priceAtCheck: outcome.priceAtCheck,
+        pctChange: outcome.pctChange,
+        correct: outcome.correct ? 1 : 0,
+        scoredAt: outcome.scoredAt,
+      });
+    },
+
+    async getOutcome(mentionId: number): Promise<Outcome | null> {
+      const row = getOutcomeStmt.get(mentionId) as OutcomeRow | undefined;
+      return row ? outcomeRowToOutcome(row) : null;
+    },
+
+    // Channel features operations
+    async saveChannelFeatures(features: ChannelFeatures): Promise<void> {
+      saveChannelFeaturesStmt.run(features);
+    },
+
+    async getChannelFeatures(
+      channelId: string,
+      date: string
+    ): Promise<ChannelFeatures | null> {
+      const row = getChannelFeaturesStmt.get(channelId, date) as
+        | ChannelFeaturesRow
+        | undefined;
+      return row ? channelFeaturesRowToChannelFeatures(row) : null;
+    },
+
+    async getLatestChannelFeatures(
+      channelId: string
+    ): Promise<ChannelFeatures | null> {
+      const row = getLatestChannelFeaturesStmt.get(channelId) as
+        | ChannelFeaturesRow
+        | undefined;
+      return row ? channelFeaturesRowToChannelFeatures(row) : null;
+    },
+  };
+}
