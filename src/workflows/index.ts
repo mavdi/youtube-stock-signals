@@ -5,3 +5,4 @@ export { trackPricesWorkflow, type TrackPricesInput, type TrackPricesResult } fr
 export { scoreAccuracyWorkflow, type ScoreAccuracyInput, type ScoreAccuracyResult } from './scoreAccuracy.js';
 export { buildFeaturesWorkflow, type BuildFeaturesInput, type BuildFeaturesResult } from './buildFeatures.js';
 export { backfillWorkflow, type BackfillInput, type BackfillResult } from './backfill.js';
+export { backfillAllWorkflow, type BackfillAllInput, type BackfillAllResult } from './backfillAll.js';

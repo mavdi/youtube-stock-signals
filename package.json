@@ -8,7 +8,8 @@
     "start:client": "node dist/client.js",
     "test": "vitest",
     "test:run": "vitest run",
-    "lint": "eslint src --ext .ts"
+    "lint": "eslint src --ext .ts",
+    "backfill": "node dist/scripts/runBackfill.js"
   },
   "engines": {
     "node": ">=22"
