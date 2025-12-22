@@ -145,6 +145,7 @@ export interface DbActivities {
   getVideo(id: string): Promise<Video | null>;
   getLatestVideoDate(channelId: string): Promise<string | null>;
   getUnprocessedVideos(): Promise<Video[]>;
+  markVideoProcessed(videoId: string, processedAt: string): Promise<void>;
 
   // Mention operations
   saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<number[]>;
@@ -221,6 +222,10 @@ export function createDbActivities(db: Database.Database): DbActivities {
     SELECT id, channel_id, title, published_at, transcript, processed_at
     FROM videos
     WHERE transcript IS NOT NULL AND processed_at IS NULL
+  `);
+
+  const markVideoProcessedStmt = db.prepare<[string, string]>(`
+    UPDATE videos SET processed_at = ? WHERE id = ?
   `);
 
   // Prepared statements for mentions
@@ -407,6 +412,10 @@ export function createDbActivities(db: Database.Database): DbActivities {
     async getUnprocessedVideos(): Promise<Video[]> {
       const rows = getUnprocessedVideosStmt.all() as VideoRow[];
       return rows.map(videoRowToVideo);
+    },
+
+    async markVideoProcessed(videoId: string, processedAt: string): Promise<void> {
+      markVideoProcessedStmt.run(processedAt, videoId);
     },
 
     // Mention operations

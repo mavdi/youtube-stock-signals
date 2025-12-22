@@ -164,7 +164,7 @@ export async function listChannelVideosInRange(
       videos.push({
         id: info.id,
         title: info.title,
-        channelId: info.channel_id,
+        channelId: info.channel_id || channelId, // flat-playlist doesn't return channel_id
         publishedAt: parseUploadDate(info.upload_date),
         duration: info.duration,
       });
