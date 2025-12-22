@@ -46,7 +46,7 @@ export class TemporalService {
         query: 'ExecutionStatus="Running"',
       })) {
         executions.push({
-          workflowType: workflow.workflowType || 'unknown',
+          workflowType: workflow.type || 'unknown',
           status: { name: 'RUNNING' },
           startTime: workflow.startTime,
         });
@@ -58,7 +58,7 @@ export class TemporalService {
         query: `ExecutionStatus="Completed" AND CloseTime > "${oneHourAgo}"`,
       })) {
         executions.push({
-          workflowType: workflow.workflowType || 'unknown',
+          workflowType: workflow.type || 'unknown',
           status: { name: 'COMPLETED' },
           closeTime: workflow.closeTime,
         });
@@ -69,7 +69,7 @@ export class TemporalService {
         query: `ExecutionStatus="Failed" AND CloseTime > "${oneHourAgo}"`,
       })) {
         executions.push({
-          workflowType: workflow.workflowType || 'unknown',
+          workflowType: workflow.type || 'unknown',
           status: { name: 'FAILED' },
           closeTime: workflow.closeTime,
         });
