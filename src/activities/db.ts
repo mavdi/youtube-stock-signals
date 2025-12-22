@@ -144,6 +144,7 @@ export interface DbActivities {
   saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<void>;
   getMentionsForVideo(videoId: string): Promise<Mention[]>;
   getUnscoredMentions(cutoffDate: string): Promise<Mention[]>;
+  getRecentMentionTickers(days: number): Promise<string[]>;
 
   // Price operations
   savePrice(price: Price): Promise<void>;
@@ -226,6 +227,11 @@ export function createDbActivities(db: Database.Database): DbActivities {
     LEFT JOIN outcomes o ON m.id = o.mention_id
     WHERE o.mention_id IS NULL
     AND v.published_at <= ?
+  `);
+
+  const getRecentMentionTickersStmt = db.prepare<[number]>(`
+    SELECT DISTINCT ticker FROM mentions
+    WHERE extracted_at >= datetime('now', '-' || ? || ' days')
   `);
 
   // Prepared statements for prices
@@ -375,6 +381,11 @@ export function createDbActivities(db: Database.Database): DbActivities {
     async getUnscoredMentions(cutoffDate: string): Promise<Mention[]> {
       const rows = getUnscoredMentionsStmt.all(cutoffDate) as MentionRow[];
       return rows.map(mentionRowToMention);
+    },
+
+    async getRecentMentionTickers(days: number): Promise<string[]> {
+      const rows = getRecentMentionTickersStmt.all(days) as { ticker: string }[];
+      return rows.map((r) => r.ticker);
     },
 
     // Price operations

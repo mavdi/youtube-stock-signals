@@ -143,4 +143,58 @@ describe('database activities', () => {
       expect(mentions[1].ticker).toBe('NVDA');
     });
   });
+
+  describe('tickers', () => {
+    beforeEach(async () => {
+      await activities.upsertChannel({
+        id: 'UC123',
+        name: 'Test Channel',
+        addedAt: new Date().toISOString(),
+      });
+      await activities.saveVideo({
+        id: 'vid123',
+        channelId: 'UC123',
+        title: 'Test Video',
+        publishedAt: new Date().toISOString(),
+        transcript: 'Some transcript',
+        processedAt: new Date().toISOString(),
+      });
+    });
+
+    it('gets unique tickers from recent mentions', async () => {
+      const now = new Date();
+      await activities.saveMentions([
+        {
+          videoId: 'vid123',
+          ticker: 'AAPL',
+          sentiment: 'bullish',
+          confidence: 0.8,
+          reasoning: null,
+          extractedAt: now.toISOString(),
+        },
+        {
+          videoId: 'vid123',
+          ticker: 'NVDA',
+          sentiment: 'bearish',
+          confidence: 0.6,
+          reasoning: null,
+          extractedAt: now.toISOString(),
+        },
+        {
+          videoId: 'vid123',
+          ticker: 'AAPL', // duplicate
+          sentiment: 'bullish',
+          confidence: 0.9,
+          reasoning: null,
+          extractedAt: now.toISOString(),
+        },
+      ]);
+
+      const tickers = await activities.getRecentMentionTickers(30);
+
+      expect(tickers).toHaveLength(2);
+      expect(tickers).toContain('AAPL');
+      expect(tickers).toContain('NVDA');
+    });
+  });
 });
