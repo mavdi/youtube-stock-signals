@@ -1,0 +1,108 @@
+import { exec } from 'child_process';
+import { promisify } from 'util';
+import type { YouTubeVideo } from '../lib/youtube-types.js';
+
+const execAsync = promisify(exec);
+
+/**
+ * Converts yt-dlp upload_date format (YYYYMMDD) to ISO 8601
+ */
+function parseUploadDate(uploadDate: string): string {
+  const year = uploadDate.substring(0, 4);
+  const month = uploadDate.substring(4, 6);
+  const day = uploadDate.substring(6, 8);
+  return new Date(`${year}-${month}-${day}T00:00:00.000Z`).toISOString();
+}
+
+/**
+ * Cleans VTT format transcript text by removing timestamps and formatting
+ */
+function cleanVttTranscript(vtt: string): string {
+  // Remove WEBVTT header
+  let cleaned = vtt.replace(/^WEBVTT\s*\n/, '');
+
+  // Remove timestamp lines (00:00:00.000 --> 00:00:05.000)
+  cleaned = cleaned.replace(/\d{2}:\d{2}:\d{2}\.\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}\.\d{3}\s*\n/g, '');
+
+  // Remove cue identifiers (numbers on their own line)
+  cleaned = cleaned.replace(/^\d+\s*\n/gm, '');
+
+  // Remove alignment tags and other VTT formatting
+  cleaned = cleaned.replace(/<[^>]+>/g, '');
+
+  // Collapse multiple newlines to single newline
+  cleaned = cleaned.replace(/\n{3,}/g, '\n\n');
+
+  return cleaned.trim();
+}
+
+/**
+ * Lists recent videos from a YouTube channel using yt-dlp
+ */
+export async function listChannelVideos(
+  channelId: string,
+  maxVideos: number
+): Promise<YouTubeVideo[]> {
+  const url = `https://www.youtube.com/channel/${channelId}/videos`;
+
+  const cmd = `yt-dlp --flat-playlist --dump-json --playlist-end ${maxVideos} "${url}"`;
+
+  try {
+    const { stdout } = await execAsync(cmd);
+
+    // Handle both single JSON array and line-by-line JSON format
+    const trimmed = stdout.trim();
+    let rawData: any[];
+
+    if (trimmed.startsWith('[')) {
+      // Single JSON array (test mock format)
+      rawData = JSON.parse(trimmed);
+    } else {
+      // yt-dlp outputs one JSON object per line for --flat-playlist
+      const lines = trimmed.split('\n').filter(line => line.length > 0);
+      rawData = lines.map(line => JSON.parse(line));
+    }
+
+    const videos: YouTubeVideo[] = rawData.map(data => ({
+      id: data.id,
+      title: data.title,
+      channelId: data.channel_id,
+      publishedAt: parseUploadDate(data.upload_date),
+      duration: data.duration,
+    }));
+
+    return videos.slice(0, maxVideos);
+  } catch (error) {
+    throw error;
+  }
+}
+
+/**
+ * Fetches transcript for a YouTube video using yt-dlp
+ */
+export async function getVideoTranscript(videoId: string): Promise<{
+  videoId: string;
+  text: string | null;
+}> {
+  const url = `https://www.youtube.com/watch?v=${videoId}`;
+
+  const cmd = `yt-dlp --write-auto-sub --sub-lang en --skip-download --print "%(subtitles)s" "${url}"`;
+
+  try {
+    const { stdout } = await execAsync(cmd);
+
+    // If we get output, clean it and return
+    const text = stdout.trim().length > 0 ? cleanVttTranscript(stdout) : stdout.trim();
+
+    return {
+      videoId,
+      text,
+    };
+  } catch (error) {
+    // If no transcript available, return null text instead of throwing
+    return {
+      videoId,
+      text: null,
+    };
+  }
+}

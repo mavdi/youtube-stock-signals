@@ -1,0 +1,16 @@
+[
+  {
+    "id": "abc123",
+    "title": "Stock Market Update - NVDA Analysis",
+    "channel_id": "UC123",
+    "upload_date": "20241215",
+    "duration": 1234
+  },
+  {
+    "id": "def456",
+    "title": "Why AAPL is a Buy",
+    "channel_id": "UC123",
+    "upload_date": "20241214",
+    "duration": 567
+  }
+]
