@@ -158,6 +158,12 @@ export interface DbActivities {
   getOutcome(mentionId: number): Promise<Outcome | null>;
 
   // Channel features operations
+  getMentionsWithOutcomesForChannel(
+    channelId: string,
+    startDate: string,
+    endDate: string
+  ): Promise<(Mention & { correct: boolean | null })[]>;
+  getVideoCountForChannel(channelId: string, startDate: string, endDate: string): Promise<number>;
   saveChannelFeatures(features: ChannelFeatures): Promise<void>;
   getChannelFeatures(
     channelId: string,
@@ -277,6 +283,24 @@ export function createDbActivities(db: Database.Database): DbActivities {
   const getOutcomeStmt = db.prepare<[number]>(`
     SELECT mention_id, price_at_video, price_at_check, pct_change, correct, scored_at
     FROM outcomes WHERE mention_id = ?
+  `);
+
+  // Prepared statements for feature building
+  const getMentionsWithOutcomesForChannelStmt = db.prepare<[string, string, string]>(`
+    SELECT m.*, o.correct
+    FROM mentions m
+    JOIN videos v ON m.video_id = v.id
+    LEFT JOIN outcomes o ON m.id = o.mention_id
+    WHERE v.channel_id = ?
+      AND v.published_at >= ?
+      AND v.published_at <= ?
+  `);
+
+  const getVideoCountForChannelStmt = db.prepare<[string, string, string]>(`
+    SELECT COUNT(*) as count FROM videos
+    WHERE channel_id = ?
+      AND published_at >= ?
+      AND published_at <= ?
   `);
 
   // Prepared statements for channel features
@@ -453,6 +477,23 @@ export function createDbActivities(db: Database.Database): DbActivities {
     },
 
     // Channel features operations
+    async getMentionsWithOutcomesForChannel(
+      channelId: string,
+      startDate: string,
+      endDate: string
+    ): Promise<(Mention & { correct: boolean | null })[]> {
+      const rows = getMentionsWithOutcomesForChannelStmt.all(channelId, startDate, endDate) as (MentionRow & { correct: number | null })[];
+      return rows.map((row) => ({
+        ...mentionRowToMention(row),
+        correct: row.correct === null ? null : row.correct === 1,
+      }));
+    },
+
+    async getVideoCountForChannel(channelId: string, startDate: string, endDate: string): Promise<number> {
+      const row = getVideoCountForChannelStmt.get(channelId, startDate, endDate) as { count: number } | undefined;
+      return row?.count ?? 0;
+    },
+
     async saveChannelFeatures(features: ChannelFeatures): Promise<void> {
       saveChannelFeaturesStmt.run(features);
     },

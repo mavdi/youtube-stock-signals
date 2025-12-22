@@ -279,4 +279,97 @@ describe('database activities', () => {
       expect(unscoredAfter).toHaveLength(0);
     });
   });
+
+  describe('features', () => {
+    beforeEach(async () => {
+      await activities.upsertChannel({
+        id: 'UC123',
+        name: 'Test Channel',
+        addedAt: new Date().toISOString(),
+      });
+
+      // Create videos over several days
+      for (let i = 0; i < 10; i++) {
+        const date = new Date();
+        date.setDate(date.getDate() - i);
+
+        await activities.saveVideo({
+          id: `vid${i}`,
+          channelId: 'UC123',
+          title: `Video ${i}`,
+          publishedAt: date.toISOString(),
+          transcript: 'transcript',
+          processedAt: date.toISOString(),
+        });
+
+        await activities.saveMentions([
+          {
+            videoId: `vid${i}`,
+            ticker: 'AAPL',
+            sentiment: i % 2 === 0 ? 'bullish' : 'bearish',
+            confidence: 0.5 + i * 0.05,
+            reasoning: null,
+            extractedAt: date.toISOString(),
+          },
+        ]);
+      }
+    });
+
+    it('gets mentions with outcomes for a channel in date range', async () => {
+      const endDate = new Date().toISOString();
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - 7);
+
+      const mentions = await activities.getMentionsWithOutcomesForChannel(
+        'UC123',
+        startDate.toISOString(),
+        endDate
+      );
+
+      expect(mentions.length).toBeGreaterThan(0);
+      expect(mentions.length).toBeLessThanOrEqual(8); // 7 days
+    });
+
+    it('gets video count for channel in date range', async () => {
+      const endDate = new Date().toISOString();
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - 7);
+
+      const count = await activities.getVideoCountForChannel(
+        'UC123',
+        startDate.toISOString(),
+        endDate
+      );
+
+      expect(count).toBeGreaterThan(0);
+    });
+
+    it('saves and retrieves channel features', async () => {
+      const features = {
+        channelId: 'UC123',
+        date: '2024-12-15',
+        accuracy7d: 0.75,
+        accuracy30d: 0.70,
+        accuracy90d: null,
+        accuracy180d: null,
+        videos7d: 5,
+        videos30d: 20,
+        mentionsPerVideo7d: 2.5,
+        mentionsPerVideo30d: 3.0,
+        avgConfidence7d: 0.8,
+        confidenceAccuracyCorr30d: 0.5,
+        accuracyStddev30d: 0.1,
+        sentimentRatio7d: 0.6,
+        uniqueTickers7d: 10,
+        uniqueTickers30d: 25,
+      };
+
+      await activities.saveChannelFeatures(features);
+
+      const retrieved = await activities.getChannelFeatures('UC123', '2024-12-15');
+      expect(retrieved).not.toBeNull();
+      expect(retrieved?.accuracy7d).toBe(0.75);
+      expect(retrieved?.videos7d).toBe(5);
+    });
+  });
 });
