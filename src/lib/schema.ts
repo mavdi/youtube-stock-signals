@@ -1,0 +1,83 @@
+import { z } from 'zod';
+
+// Channel schema
+export const channelSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  addedAt: z.string().datetime(),
+});
+export type Channel = z.infer<typeof channelSchema>;
+
+// Video schema
+export const videoSchema = z.object({
+  id: z.string(),
+  channelId: z.string(),
+  title: z.string(),
+  publishedAt: z.string().datetime(),
+  transcript: z.string().nullable(),
+  processedAt: z.string().datetime().nullable(),
+});
+export type Video = z.infer<typeof videoSchema>;
+
+// Mention schema
+export const mentionSchema = z.object({
+  id: z.number().optional(), // auto-increment, optional on insert
+  videoId: z.string(),
+  ticker: z.string().toUpperCase(),
+  sentiment: z.enum(['bullish', 'bearish']),
+  confidence: z.number().min(0).max(1),
+  reasoning: z.string().nullable().optional(),
+  extractedAt: z.string().datetime(),
+});
+export type Mention = z.infer<typeof mentionSchema>;
+
+// Price schema
+export const priceSchema = z.object({
+  ticker: z.string().toUpperCase(),
+  date: z.string(), // YYYY-MM-DD
+  close: z.number(),
+});
+export type Price = z.infer<typeof priceSchema>;
+
+// Outcome schema
+export const outcomeSchema = z.object({
+  mentionId: z.number(),
+  priceAtVideo: z.number(),
+  priceAtCheck: z.number(),
+  pctChange: z.number(),
+  correct: z.boolean(),
+  scoredAt: z.string().datetime(),
+});
+export type Outcome = z.infer<typeof outcomeSchema>;
+
+// Channel features schema
+export const channelFeaturesSchema = z.object({
+  channelId: z.string(),
+  date: z.string(), // YYYY-MM-DD
+  accuracy7d: z.number().nullable(),
+  accuracy30d: z.number().nullable(),
+  accuracy90d: z.number().nullable(),
+  accuracy180d: z.number().nullable(),
+  videos7d: z.number(),
+  videos30d: z.number(),
+  mentionsPerVideo7d: z.number().nullable(),
+  mentionsPerVideo30d: z.number().nullable(),
+  avgConfidence7d: z.number().nullable(),
+  confidenceAccuracyCorr30d: z.number().nullable(),
+  accuracyStddev30d: z.number().nullable(),
+  sentimentRatio7d: z.number().nullable(),
+  uniqueTickers7d: z.number(),
+  uniqueTickers30d: z.number(),
+});
+export type ChannelFeatures = z.infer<typeof channelFeaturesSchema>;
+
+// LLM extraction output schema
+export const extractionResultSchema = z.array(
+  z.object({
+    ticker: z.string().toUpperCase(),
+    sentiment: z.enum(['bullish', 'bearish']),
+    confidence: z.number().min(0).max(1),
+    reasoning: z.string().optional(),
+  })
+);
+export type ExtractionResult = z.infer<typeof extractionResultSchema>;
