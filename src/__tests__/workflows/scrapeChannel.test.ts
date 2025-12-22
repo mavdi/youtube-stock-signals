@@ -40,19 +40,20 @@ describe('scrapeChannelWorkflow', () => {
     const worker = await Worker.create({
       connection: env.nativeConnection,
       taskQueue: 'test',
-      workflowsPath: new URL('../../../dist/workflows/scrapeChannel.js', import.meta.url).pathname,
+      workflowsPath: new URL('../../../dist/workflows', import.meta.url).pathname,
       activities,
     });
 
     const result = await worker.runUntil(
       env.client.workflow.execute(scrapeChannelWorkflow, {
-        args: [{ channelId: 'UC123', channelName: 'Test Channel', maxVideos: 50 }],
+        args: [{ channelId: 'UC123', channelName: 'Test Channel', maxVideos: 50, triggerExtraction: false }],
         taskQueue: 'test',
         workflowId: 'test-scrape-1',
       })
     );
 
     expect(result.newVideosCount).toBe(1);
+    expect(result.extractionsTriggered).toBe(0);
     expect(savedVideos).toHaveLength(1);
     expect(savedVideos[0].id).toBe('vid1');
   });
@@ -82,19 +83,114 @@ describe('scrapeChannelWorkflow', () => {
     const worker = await Worker.create({
       connection: env.nativeConnection,
       taskQueue: 'test',
-      workflowsPath: new URL('../../../dist/workflows/scrapeChannel.js', import.meta.url).pathname,
+      workflowsPath: new URL('../../../dist/workflows', import.meta.url).pathname,
       activities,
     });
 
     const result = await worker.runUntil(
       env.client.workflow.execute(scrapeChannelWorkflow, {
-        args: [{ channelId: 'UC123', channelName: 'Test Channel', maxVideos: 50 }],
+        args: [{ channelId: 'UC123', channelName: 'Test Channel', maxVideos: 50, triggerExtraction: false }],
         taskQueue: 'test',
         workflowId: 'test-scrape-2',
       })
     );
 
     expect(result.newVideosCount).toBe(0);
+    expect(result.extractionsTriggered).toBe(0);
     expect(savedVideos).toHaveLength(0);
+  });
+
+  it('triggers extraction for new videos when enabled', async () => {
+    const mockVideos: YouTubeVideo[] = [
+      {
+        id: 'vid1',
+        title: 'New Video',
+        channelId: 'UC123',
+        publishedAt: '2024-12-15T00:00:00.000Z',
+        duration: 1000,
+      },
+    ];
+
+    const activities = {
+      listChannelVideos: async () => mockVideos,
+      getLatestVideoDate: async () => null,
+      saveVideo: async () => {},
+      upsertChannel: async () => {},
+      // Extraction activities (mocked for child workflow)
+      getVideo: async () => ({
+        id: 'vid1',
+        channelId: 'UC123',
+        title: 'New Video',
+        publishedAt: '2024-12-15T00:00:00.000Z',
+        transcript: null,
+        processedAt: null,
+      }),
+      getVideoTranscript: async () => ({ videoId: 'vid1', text: 'Some text' }),
+      extractMentionsFromTranscript: async () => [],
+      saveMentions: async () => {},
+    };
+
+    const worker = await Worker.create({
+      connection: env.nativeConnection,
+      taskQueue: 'test',
+      workflowsPath: new URL('../../../dist/workflows', import.meta.url).pathname,
+      activities,
+    });
+
+    const result = await worker.runUntil(
+      env.client.workflow.execute(scrapeChannelWorkflow, {
+        args: [{
+          channelId: 'UC123',
+          channelName: 'Test Channel',
+          maxVideos: 50,
+          triggerExtraction: true,
+        }],
+        taskQueue: 'test',
+        workflowId: 'test-scrape-extract-1',
+      })
+    );
+
+    expect(result.extractionsTriggered).toBe(1);
+  });
+
+  it('skips extraction when triggerExtraction is false', async () => {
+    const mockVideos: YouTubeVideo[] = [
+      {
+        id: 'vid1',
+        title: 'New Video',
+        channelId: 'UC123',
+        publishedAt: '2024-12-15T00:00:00.000Z',
+        duration: 1000,
+      },
+    ];
+
+    const activities = {
+      listChannelVideos: async () => mockVideos,
+      getLatestVideoDate: async () => null,
+      saveVideo: async () => {},
+      upsertChannel: async () => {},
+    };
+
+    const worker = await Worker.create({
+      connection: env.nativeConnection,
+      taskQueue: 'test',
+      workflowsPath: new URL('../../../dist/workflows', import.meta.url).pathname,
+      activities,
+    });
+
+    const result = await worker.runUntil(
+      env.client.workflow.execute(scrapeChannelWorkflow, {
+        args: [{
+          channelId: 'UC123',
+          channelName: 'Test Channel',
+          maxVideos: 50,
+          triggerExtraction: false,
+        }],
+        taskQueue: 'test',
+        workflowId: 'test-scrape-no-extract-1',
+      })
+    );
+
+    expect(result.extractionsTriggered).toBe(0);
   });
 });

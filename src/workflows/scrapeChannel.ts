@@ -1,6 +1,7 @@
-import { proxyActivities, log } from '@temporalio/workflow';
+import { proxyActivities, executeChild, log } from '@temporalio/workflow';
 import type { YouTubeVideo } from '../lib/youtube-types.js';
 import type { Video } from '../lib/schema.js';
+import { extractVideoWorkflow } from './extractVideo.js';
 
 interface ScrapeActivities {
   listChannelVideos(channelId: string, maxVideos: number): Promise<YouTubeVideo[]>;
@@ -22,18 +23,20 @@ export interface ScrapeChannelInput {
   channelId: string;
   channelName: string;
   maxVideos: number;
+  triggerExtraction?: boolean;
 }
 
 export interface ScrapeChannelResult {
   channelId: string;
   videosFound: number;
   newVideosCount: number;
+  extractionsTriggered: number;
 }
 
 export async function scrapeChannelWorkflow(
   input: ScrapeChannelInput
 ): Promise<ScrapeChannelResult> {
-  const { channelId, channelName, maxVideos } = input;
+  const { channelId, channelName, maxVideos, triggerExtraction = true } = input;
 
   log.info('Starting channel scrape', { channelId, channelName });
 
@@ -59,7 +62,9 @@ export async function scrapeChannelWorkflow(
 
   log.info('New videos to save', { channelId, count: newVideos.length });
 
-  // Save each new video
+  // Save each new video and optionally trigger extraction
+  let extractionsTriggered = 0;
+
   for (const video of newVideos) {
     await activities.saveVideo({
       id: video.id,
@@ -69,11 +74,28 @@ export async function scrapeChannelWorkflow(
       transcript: null,
       processedAt: null,
     });
+
+    // Trigger extraction workflow for each new video
+    if (triggerExtraction) {
+      try {
+        await executeChild(extractVideoWorkflow, {
+          args: [{
+            videoId: video.id,
+          }],
+          workflowId: `extract-video-${video.id}-${Date.now()}`,
+        });
+        extractionsTriggered++;
+        log.info('Triggered extraction for video', { videoId: video.id });
+      } catch (error) {
+        log.error('Failed to trigger extraction', { videoId: video.id, error: String(error) });
+      }
+    }
   }
 
   return {
     channelId,
     videosFound: videos.length,
     newVideosCount: newVideos.length,
+    extractionsTriggered,
   };
 }
