@@ -153,4 +153,58 @@ describe('youtube activities', () => {
       expect(videos[1].id).toBe('vid2');
     });
   });
+
+  describe('command injection protection', () => {
+    it('rejects channel ID with command injection attempt', async () => {
+      await expect(
+        listChannelVideos('; rm -rf /', 10)
+      ).rejects.toThrow('Invalid YouTube channel ID');
+    });
+
+    it('rejects channel ID with semicolons', async () => {
+      await expect(
+        listChannelVideos('UC123; echo hacked', 10)
+      ).rejects.toThrow('Invalid YouTube channel ID');
+    });
+
+    it('rejects video ID with special characters', async () => {
+      await expect(
+        getVideoTranscript('abc123` whoami `')
+      ).rejects.toThrow('Invalid YouTube video ID');
+    });
+
+    it('rejects channel ID with spaces in listChannelVideosInRange', async () => {
+      await expect(
+        listChannelVideosInRange('UC 123', '2024-01-01', '2024-12-31', 100)
+      ).rejects.toThrow('Invalid YouTube channel ID');
+    });
+
+    it('accepts valid channel ID with hyphens and underscores', async () => {
+      mockExec.mockImplementation((cmd, opts, callback) => {
+        if (typeof opts === 'function') {
+          callback = opts;
+        }
+        (callback as Function)(null, { stdout: '[]', stderr: '' });
+        return {} as any;
+      });
+
+      await expect(
+        listChannelVideos('UC_test-123', 10)
+      ).resolves.toBeDefined();
+    });
+
+    it('accepts valid video ID with hyphens and underscores', async () => {
+      mockExec.mockImplementation((cmd, opts, callback) => {
+        if (typeof opts === 'function') {
+          callback = opts;
+        }
+        (callback as Function)(null, { stdout: '', stderr: '' });
+        return {} as any;
+      });
+
+      await expect(
+        getVideoTranscript('dQw4w9WgXcQ')
+      ).resolves.toBeDefined();
+    });
+  });
 });

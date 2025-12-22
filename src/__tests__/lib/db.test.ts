@@ -65,4 +65,143 @@ describe('database setup', () => {
 
     expect(fks.some((fk) => fk.table === 'videos')).toBe(true);
   });
+
+  it('cascades delete from channel to videos', () => {
+    db = createDatabase(TEST_DB_PATH);
+
+    // Insert test channel
+    db.prepare('INSERT INTO channels (id, name, added_at) VALUES (?, ?, ?)').run(
+      'test-channel',
+      'Test Channel',
+      '2024-01-01T00:00:00Z'
+    );
+
+    // Insert test video
+    db.prepare(
+      'INSERT INTO videos (id, channel_id, title, published_at) VALUES (?, ?, ?, ?)'
+    ).run('test-video', 'test-channel', 'Test Video', '2024-01-01T00:00:00Z');
+
+    // Verify video exists
+    const videoBefore = db
+      .prepare('SELECT * FROM videos WHERE id = ?')
+      .get('test-video');
+    expect(videoBefore).toBeDefined();
+
+    // Delete channel
+    db.prepare('DELETE FROM channels WHERE id = ?').run('test-channel');
+
+    // Verify video was also deleted
+    const videoAfter = db
+      .prepare('SELECT * FROM videos WHERE id = ?')
+      .get('test-video');
+    expect(videoAfter).toBeUndefined();
+  });
+
+  it('cascades delete from video to mentions', () => {
+    db = createDatabase(TEST_DB_PATH);
+
+    // Insert test channel and video
+    db.prepare('INSERT INTO channels (id, name, added_at) VALUES (?, ?, ?)').run(
+      'test-channel',
+      'Test Channel',
+      '2024-01-01T00:00:00Z'
+    );
+    db.prepare(
+      'INSERT INTO videos (id, channel_id, title, published_at) VALUES (?, ?, ?, ?)'
+    ).run('test-video', 'test-channel', 'Test Video', '2024-01-01T00:00:00Z');
+
+    // Insert test mention
+    db.prepare(
+      'INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at) VALUES (?, ?, ?, ?, ?)'
+    ).run('test-video', 'AAPL', 'bullish', 0.9, '2024-01-01T00:00:00Z');
+
+    // Verify mention exists
+    const mentionBefore = db
+      .prepare('SELECT * FROM mentions WHERE video_id = ?')
+      .get('test-video');
+    expect(mentionBefore).toBeDefined();
+
+    // Delete video
+    db.prepare('DELETE FROM videos WHERE id = ?').run('test-video');
+
+    // Verify mention was also deleted
+    const mentionAfter = db
+      .prepare('SELECT * FROM mentions WHERE video_id = ?')
+      .get('test-video');
+    expect(mentionAfter).toBeUndefined();
+  });
+
+  it('cascades delete from mention to outcomes', () => {
+    db = createDatabase(TEST_DB_PATH);
+
+    // Insert test channel, video, and mention
+    db.prepare('INSERT INTO channels (id, name, added_at) VALUES (?, ?, ?)').run(
+      'test-channel',
+      'Test Channel',
+      '2024-01-01T00:00:00Z'
+    );
+    db.prepare(
+      'INSERT INTO videos (id, channel_id, title, published_at) VALUES (?, ?, ?, ?)'
+    ).run('test-video', 'test-channel', 'Test Video', '2024-01-01T00:00:00Z');
+    const mentionResult = db
+      .prepare(
+        'INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run('test-video', 'AAPL', 'bullish', 0.9, '2024-01-01T00:00:00Z');
+    const mentionId = mentionResult.lastInsertRowid as number;
+
+    // Insert test outcome
+    db.prepare(
+      'INSERT INTO outcomes (mention_id, price_at_video, price_at_check, pct_change, correct, scored_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(mentionId, 100.0, 105.0, 5.0, 1, '2024-01-15T00:00:00Z');
+
+    // Verify outcome exists
+    const outcomeBefore = db
+      .prepare('SELECT * FROM outcomes WHERE mention_id = ?')
+      .get(mentionId);
+    expect(outcomeBefore).toBeDefined();
+
+    // Delete mention
+    db.prepare('DELETE FROM mentions WHERE id = ?').run(mentionId);
+
+    // Verify outcome was also deleted
+    const outcomeAfter = db
+      .prepare('SELECT * FROM outcomes WHERE mention_id = ?')
+      .get(mentionId);
+    expect(outcomeAfter).toBeUndefined();
+  });
+
+  it('cascades delete from channel to channel_features', () => {
+    db = createDatabase(TEST_DB_PATH);
+
+    // Insert test channel
+    db.prepare('INSERT INTO channels (id, name, added_at) VALUES (?, ?, ?)').run(
+      'test-channel',
+      'Test Channel',
+      '2024-01-01T00:00:00Z'
+    );
+
+    // Insert channel features
+    db.prepare(`
+      INSERT INTO channel_features (
+        channel_id, date, accuracy_7d, accuracy_30d, videos_7d, videos_30d,
+        unique_tickers_7d, unique_tickers_30d
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run('test-channel', '2024-01-01', 0.75, 0.80, 5, 20, 10, 25);
+
+    // Verify features exist
+    const featuresBefore = db
+      .prepare('SELECT * FROM channel_features WHERE channel_id = ?')
+      .get('test-channel');
+    expect(featuresBefore).toBeDefined();
+
+    // Delete channel
+    db.prepare('DELETE FROM channels WHERE id = ?').run('test-channel');
+
+    // Verify features were also deleted
+    const featuresAfter = db
+      .prepare('SELECT * FROM channel_features WHERE channel_id = ?')
+      .get('test-channel');
+    expect(featuresAfter).toBeUndefined();
+  });
 });

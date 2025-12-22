@@ -30,7 +30,6 @@ async function main() {
         startDate,
         endDate,
         maxVideosPerChannel: config.maxVideosPerChannel,
-        tiingoApiKey: config.tiingoApiKey,
         checkDays: config.accuracyCheckDays,
         thresholdPct: config.accuracyThresholdPct,
       },

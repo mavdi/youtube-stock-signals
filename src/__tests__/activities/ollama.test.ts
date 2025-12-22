@@ -31,7 +31,7 @@ describe('ollama activities', () => {
 
   describe('extractMentionsFromTranscript', () => {
     it('extracts multiple tickers from transcript', async () => {
-      const transcript = 'I think AAPL is going to the moon, and TSLA looks weak';
+      const transcript = 'I think AAPL is going to the moon, and TSLA looks weak. This is a long enough transcript to pass the minimum length requirement for LLM processing.';
 
       const ollamaResponse = JSON.stringify([
         {
@@ -64,7 +64,7 @@ describe('ollama activities', () => {
     });
 
     it('returns empty array when no tickers found', async () => {
-      const transcript = 'This video is just about the economy in general';
+      const transcript = 'This video is just about the economy in general, with no specific stock mentions. Just a general discussion about economic trends and patterns overall.';
 
       mockFetch.mockResolvedValueOnce({
         ok: true,
@@ -77,7 +77,7 @@ describe('ollama activities', () => {
     });
 
     it('normalizes ticker symbols to uppercase', async () => {
-      const transcript = 'I like aapl and msft';
+      const transcript = 'I like aapl and msft as long term investments. These are great companies with solid fundamentals and strong growth potential over time.';
 
       const ollamaResponse = JSON.stringify([
         { ticker: 'aapl', sentiment: 'bullish', confidence: 0.8, reasoning: 'Good stock' },
@@ -96,7 +96,7 @@ describe('ollama activities', () => {
     });
 
     it('retries on malformed JSON', async () => {
-      const transcript = 'AAPL looks good';
+      const transcript = 'AAPL looks good for growth investors looking for strong tech exposure. The fundamentals are solid and the chart looks constructive here.';
 
       // First call returns malformed JSON
       mockFetch.mockResolvedValueOnce({
@@ -122,7 +122,7 @@ describe('ollama activities', () => {
     });
 
     it('returns empty array after max retries on malformed JSON', async () => {
-      const transcript = 'AAPL looks good';
+      const transcript = 'AAPL looks good for growth investors looking for strong tech exposure. The fundamentals are solid and the chart looks constructive here.';
 
       // All calls return malformed JSON
       mockFetch.mockResolvedValue({
@@ -138,7 +138,7 @@ describe('ollama activities', () => {
     });
 
     it('filters out invalid sentiments', async () => {
-      const transcript = 'Stocks are interesting';
+      const transcript = 'Stocks are interesting to analyze from various perspectives including technical analysis, fundamental analysis, and market sentiment overall.';
 
       const ollamaResponse = JSON.stringify([
         { ticker: 'AAPL', sentiment: 'bullish', confidence: 0.8, reasoning: 'Good' },
@@ -160,7 +160,7 @@ describe('ollama activities', () => {
     });
 
     it('clamps confidence values to 0-1 range', async () => {
-      const transcript = 'Stock predictions';
+      const transcript = 'Stock predictions require careful analysis of multiple factors including market trends, company performance, and macroeconomic conditions overall.';
 
       const ollamaResponse = JSON.stringify([
         { ticker: 'AAPL', sentiment: 'bullish', confidence: 1.5, reasoning: 'Too high' },
@@ -182,7 +182,7 @@ describe('ollama activities', () => {
     });
 
     it('throws on network error', async () => {
-      const transcript = 'AAPL looks good';
+      const transcript = 'AAPL looks good for growth investors looking for strong tech exposure. The fundamentals are solid and the chart looks constructive here.';
 
       mockFetch.mockRejectedValueOnce(new Error('Network error'));
 
@@ -192,7 +192,7 @@ describe('ollama activities', () => {
     });
 
     it('throws on non-ok response', async () => {
-      const transcript = 'AAPL looks good';
+      const transcript = 'AAPL looks good for growth investors looking for strong tech exposure. The fundamentals are solid and the chart looks constructive here.';
 
       mockFetch.mockResolvedValueOnce({
         ok: false,
@@ -203,6 +203,15 @@ describe('ollama activities', () => {
       await expect(extractMentionsFromTranscript('video123', transcript)).rejects.toThrow(
         'Ollama API error: 500 Internal Server Error'
       );
+    });
+
+    it('returns empty array for very short transcripts without calling Ollama', async () => {
+      const shortTranscript = 'Just a few words here, definitely under 100 chars';
+
+      const result = await extractMentionsFromTranscript('video123', shortTranscript);
+
+      expect(result).toHaveLength(0);
+      expect(mockFetch).not.toHaveBeenCalled();
     });
   });
 });

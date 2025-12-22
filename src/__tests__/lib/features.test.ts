@@ -5,6 +5,7 @@ import {
   calculateSentimentRatio,
   calculateConfidenceAccuracyCorrelation,
   calculateAccuracyStdDev,
+  pearsonCorrelation,
   type MentionWithOutcome,
 } from '../../lib/features.js';
 
@@ -112,6 +113,68 @@ describe('feature calculations', () => {
     it('returns null with insufficient data', () => {
       const stddev = calculateAccuracyStdDev([0.5]);
       expect(stddev).toBeNull();
+    });
+  });
+
+  describe('pearsonCorrelation', () => {
+    it('returns 0 for arrays with zero variance (all values identical)', () => {
+      const result = pearsonCorrelation([1, 1, 1, 1], [2, 2, 2, 2]);
+      expect(result).toBe(0);
+    });
+
+    it('returns 1 for perfect positive correlation', () => {
+      const result = pearsonCorrelation([1, 2, 3], [1, 2, 3]);
+      expect(result).toBeCloseTo(1, 5);
+    });
+
+    it('returns -1 for perfect negative correlation', () => {
+      const result = pearsonCorrelation([1, 2, 3], [3, 2, 1]);
+      expect(result).toBeCloseTo(-1, 5);
+    });
+
+    it('returns 0 for empty arrays', () => {
+      const result = pearsonCorrelation([], []);
+      expect(result).toBe(0);
+    });
+
+    it('returns 0 for arrays of different lengths', () => {
+      const result = pearsonCorrelation([1, 2, 3], [1, 2]);
+      expect(result).toBe(0);
+    });
+  });
+
+  describe('division by zero guards', () => {
+    it('calculateAccuracyForWindow handles empty arrays', () => {
+      const result = calculateAccuracyForWindow([]);
+      expect(result).toBeNull();
+    });
+
+    it('calculateAccuracyForWindow handles all unscored mentions', () => {
+      const mentions: MentionWithOutcome[] = [
+        { correct: null } as any,
+      ];
+      const result = calculateAccuracyForWindow(mentions);
+      expect(result).toBeNull();
+    });
+
+    it('calculateMentionsPerVideo handles zero videos', () => {
+      const result = calculateMentionsPerVideo(10, 0);
+      expect(result).toBeNull();
+    });
+
+    it('calculateSentimentRatio handles empty array', () => {
+      const result = calculateSentimentRatio([]);
+      expect(result).toBeNull();
+    });
+
+    it('calculateAccuracyStdDev handles empty array', () => {
+      const result = calculateAccuracyStdDev([]);
+      expect(result).toBeNull();
+    });
+
+    it('calculateAccuracyStdDev handles single element', () => {
+      const result = calculateAccuracyStdDev([0.5]);
+      expect(result).toBeNull();
     });
   });
 });

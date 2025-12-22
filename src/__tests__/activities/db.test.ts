@@ -142,6 +142,48 @@ describe('database activities', () => {
       expect(mentions[0].ticker).toBe('AAPL');
       expect(mentions[1].ticker).toBe('NVDA');
     });
+
+    it('returns valid mention IDs when saving mentions', async () => {
+      const mentionIds = await activities.saveMentions([
+        {
+          videoId: 'vid123',
+          ticker: 'AAPL',
+          sentiment: 'bullish',
+          confidence: 0.85,
+          reasoning: 'Strong buy signal',
+          extractedAt: new Date().toISOString(),
+        },
+        {
+          videoId: 'vid123',
+          ticker: 'NVDA',
+          sentiment: 'bearish',
+          confidence: 0.6,
+          reasoning: null,
+          extractedAt: new Date().toISOString(),
+        },
+      ]);
+
+      // Verify we got the correct number of IDs
+      expect(mentionIds).toHaveLength(2);
+
+      // Verify IDs are valid numbers
+      expect(mentionIds[0]).toBeGreaterThan(0);
+      expect(mentionIds[1]).toBeGreaterThan(0);
+
+      // Verify we can create outcomes with these IDs
+      await activities.saveOutcome({
+        mentionId: mentionIds[0],
+        priceAtVideo: 150.00,
+        priceAtCheck: 156.00,
+        pctChange: 4.0,
+        correct: true,
+        scoredAt: new Date().toISOString(),
+      });
+
+      const outcome = await activities.getOutcome(mentionIds[0]);
+      expect(outcome).not.toBeNull();
+      expect(outcome?.mentionId).toBe(mentionIds[0]);
+    });
   });
 
   describe('tickers', () => {
@@ -277,6 +319,111 @@ describe('database activities', () => {
 
       const unscoredAfter = await activities.getUnscoredMentionsOlderThan(14);
       expect(unscoredAfter).toHaveLength(0);
+    });
+  });
+
+  describe('validation', () => {
+    beforeEach(async () => {
+      await activities.upsertChannel({
+        id: 'UC123',
+        name: 'Test Channel',
+        addedAt: new Date().toISOString(),
+      });
+    });
+
+    it('rejects invalid video data', async () => {
+      await expect(
+        activities.saveVideo({
+          id: 'vid123',
+          channelId: 'UC123',
+          title: 'Test Video',
+          publishedAt: 'invalid-date', // Invalid datetime
+          transcript: null,
+          processedAt: null,
+        })
+      ).rejects.toThrow();
+    });
+
+    it('rejects invalid mention data', async () => {
+      await activities.saveVideo({
+        id: 'vid123',
+        channelId: 'UC123',
+        title: 'Test Video',
+        publishedAt: new Date().toISOString(),
+        transcript: null,
+        processedAt: null,
+      });
+
+      await expect(
+        activities.saveMentions([
+          {
+            videoId: 'vid123',
+            ticker: 'AAPL',
+            sentiment: 'bullish',
+            confidence: 1.5, // Invalid confidence > 1
+            reasoning: null,
+            extractedAt: new Date().toISOString(),
+          },
+        ])
+      ).rejects.toThrow();
+    });
+
+    it('rejects invalid outcome data', async () => {
+      await activities.saveVideo({
+        id: 'vid123',
+        channelId: 'UC123',
+        title: 'Test Video',
+        publishedAt: new Date().toISOString(),
+        transcript: null,
+        processedAt: null,
+      });
+
+      await activities.saveMentions([
+        {
+          videoId: 'vid123',
+          ticker: 'AAPL',
+          sentiment: 'bullish',
+          confidence: 0.8,
+          reasoning: null,
+          extractedAt: new Date().toISOString(),
+        },
+      ]);
+
+      const mentions = await activities.getMentionsForVideo('vid123');
+
+      await expect(
+        activities.saveOutcome({
+          mentionId: mentions[0].id!,
+          priceAtVideo: 150.0,
+          priceAtCheck: 156.0,
+          pctChange: 4.0,
+          correct: true,
+          scoredAt: 'invalid-date', // Invalid datetime
+        })
+      ).rejects.toThrow();
+    });
+
+    it('rejects invalid channel features data', async () => {
+      await expect(
+        activities.saveChannelFeatures({
+          channelId: 'UC123',
+          date: '2024-12-15',
+          accuracy7d: 0.75,
+          accuracy30d: 0.7,
+          accuracy90d: null,
+          accuracy180d: null,
+          videos7d: 5,
+          videos30d: 20,
+          mentionsPerVideo7d: 2.5,
+          mentionsPerVideo30d: 3.0,
+          avgConfidence7d: 0.8,
+          confidenceAccuracyCorr30d: 0.5,
+          accuracyStddev30d: 0.1,
+          sentimentRatio7d: 0.6,
+          uniqueTickers7d: 10,
+          // Missing uniqueTickers30d - required field
+        } as any)
+      ).rejects.toThrow();
     });
   });
 

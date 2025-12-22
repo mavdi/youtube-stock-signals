@@ -1,6 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fetchDailyPrices, fetchPriceRange } from '../../activities/tiingo.js';
 
+// Mock the config module
+vi.mock('../../config/env.js', () => ({
+  getConfig: vi.fn(() => ({
+    tiingoApiKey: 'test-api-key',
+    databasePath: './data/test.db',
+    ollamaHost: 'http://localhost:11434',
+    ollamaModel: 'mistral',
+    temporalAddress: 'localhost:7233',
+    temporalNamespace: 'default',
+    temporalTaskQueue: 'alpha-queue',
+    accuracyCheckDays: 14,
+    accuracyThresholdPct: 2,
+  })),
+}));
+
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
@@ -24,7 +39,7 @@ describe('tiingo activities', () => {
         json: async () => tiingoResponse,
       });
 
-      const prices = await fetchDailyPrices(['AAPL', 'NVDA'], '2024-12-15', 'test-api-key');
+      const prices = await fetchDailyPrices(['AAPL', 'NVDA'], '2024-12-15');
 
       expect(mockFetch).toHaveBeenCalledTimes(2);
       expect(prices).toHaveLength(2);
@@ -44,7 +59,7 @@ describe('tiingo activities', () => {
           statusText: 'Not Found',
         });
 
-      const prices = await fetchDailyPrices(['AAPL', 'INVALID'], '2024-12-15', 'test-api-key');
+      const prices = await fetchDailyPrices(['AAPL', 'INVALID'], '2024-12-15');
 
       // Should return price for AAPL, skip INVALID
       expect(prices).toHaveLength(1);
@@ -57,7 +72,7 @@ describe('tiingo activities', () => {
         json: async () => [],
       });
 
-      const prices = await fetchDailyPrices(['AAPL'], '2024-12-15', 'test-api-key');
+      const prices = await fetchDailyPrices(['AAPL'], '2024-12-15');
 
       expect(prices).toHaveLength(0);
     });
@@ -76,7 +91,7 @@ describe('tiingo activities', () => {
         json: async () => tiingoResponse,
       });
 
-      const prices = await fetchPriceRange('AAPL', '2024-12-01', '2024-12-03', 'test-api-key');
+      const prices = await fetchPriceRange('AAPL', '2024-12-01', '2024-12-03');
 
       expect(prices).toHaveLength(3);
       expect(prices[0].date).toBe('2024-12-01');
@@ -89,7 +104,7 @@ describe('tiingo activities', () => {
         status: 500,
       });
 
-      const prices = await fetchPriceRange('AAPL', '2024-12-01', '2024-12-03', 'test-api-key');
+      const prices = await fetchPriceRange('AAPL', '2024-12-01', '2024-12-03');
 
       expect(prices).toHaveLength(0);
     });

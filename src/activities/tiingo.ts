@@ -1,4 +1,5 @@
 import type { Price } from '../lib/schema.js';
+import { getConfig } from '../config/env.js';
 
 const TIINGO_BASE_URL = 'https://api.tiingo.com';
 
@@ -19,9 +20,15 @@ function formatDate(isoDate: string): string {
 
 export async function fetchDailyPrices(
   tickers: string[],
-  date: string,
-  apiKey: string
+  date: string
 ): Promise<Price[]> {
+  const config = getConfig();
+  const apiKey = config.tiingoApiKey;
+
+  if (!apiKey) {
+    throw new Error('TIINGO_API_KEY not configured');
+  }
+
   const prices: Price[] = [];
 
   for (const ticker of tickers) {
@@ -56,9 +63,15 @@ export async function fetchDailyPrices(
 export async function fetchPriceRange(
   ticker: string,
   startDate: string,
-  endDate: string,
-  apiKey: string
+  endDate: string
 ): Promise<Price[]> {
+  const config = getConfig();
+  const apiKey = config.tiingoApiKey;
+
+  if (!apiKey) {
+    throw new Error('TIINGO_API_KEY not configured');
+  }
+
   try {
     const url = `${TIINGO_BASE_URL}/tiingo/daily/${ticker}/prices?startDate=${startDate}&endDate=${endDate}&token=${apiKey}`;
 

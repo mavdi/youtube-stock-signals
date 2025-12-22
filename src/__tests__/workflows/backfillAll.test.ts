@@ -39,7 +39,6 @@ describe('backfillAllWorkflow', () => {
           startDate: '2024-01-01',
           endDate: '2024-12-31',
           maxVideosPerChannel: 100,
-          tiingoApiKey: 'test-key',
           checkDays: 14,
           thresholdPct: 2,
         }],

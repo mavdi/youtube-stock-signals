@@ -4,6 +4,7 @@ import type { ExtractionResult } from '../lib/schema.js';
 import { EXTRACTION_SYSTEM_PROMPT, EXTRACTION_USER_PROMPT, FIX_JSON_PROMPT } from '../lib/prompts.js';
 
 const MAX_RETRIES = 2;
+const MIN_TRANSCRIPT_LENGTH = 100;
 
 /**
  * Calls Ollama API to generate text
@@ -73,6 +74,12 @@ export async function extractMentionsFromTranscript(
   videoId: string,
   transcript: string
 ): Promise<ExtractionResult> {
+  // Skip very short transcripts
+  if (transcript.length < MIN_TRANSCRIPT_LENGTH) {
+    console.log(`Skipping LLM extraction for ${videoId}: transcript too short (${transcript.length} chars)`);
+    return [];
+  }
+
   let lastError: Error | null = null;
 
   // Initial attempt

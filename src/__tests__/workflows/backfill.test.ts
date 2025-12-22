@@ -43,7 +43,13 @@ describe('backfillWorkflow', () => {
         { ticker: 'NVDA', sentiment: 'bullish', confidence: 0.8, reasoning: 'Strong buy' },
       ],
       saveMentions: async (mentions: any[]) => {
-        mentions.forEach((m, i) => savedMentions.push({ ...m, id: i + 1 }));
+        const ids: number[] = [];
+        mentions.forEach((m, i) => {
+          const id = i + 1;
+          savedMentions.push({ ...m, id });
+          ids.push(id);
+        });
+        return ids;
       },
       markVideoProcessed: async () => {},
       fetchPriceRange: async () => [
@@ -76,7 +82,6 @@ describe('backfillWorkflow', () => {
           startDate: '2024-01-01',
           endDate: '2024-12-31',
           maxVideos: 100,
-          tiingoApiKey: 'test-key',
           checkDays: 14,
           thresholdPct: 2,
         }],
@@ -129,7 +134,6 @@ describe('backfillWorkflow', () => {
           startDate: '2024-01-01',
           endDate: '2024-12-31',
           maxVideos: 100,
-          tiingoApiKey: 'test-key',
           checkDays: 14,
           thresholdPct: 2,
         }],
@@ -180,7 +184,6 @@ describe('backfillWorkflow', () => {
           startDate: '2024-01-01',
           endDate: '2024-12-31',
           maxVideos: 100,
-          tiingoApiKey: 'test-key',
           checkDays: 14,
           thresholdPct: 2,
         }],

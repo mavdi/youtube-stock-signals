@@ -193,4 +193,47 @@ describe('scrapeChannelWorkflow', () => {
 
     expect(result.extractionsTriggered).toBe(0);
   });
+
+  it('handles timezone-aware date comparison correctly', async () => {
+    // Video published on Dec 21 at 11pm PT (next day in UTC)
+    const mockVideos: YouTubeVideo[] = [
+      {
+        id: 'vid1',
+        title: 'Late Night Video',
+        channelId: 'UC123',
+        publishedAt: '2024-12-22T07:00:00.000Z', // 11pm PT on Dec 21
+        duration: 1000,
+      },
+    ];
+
+    const savedVideos: any[] = [];
+
+    const activities = {
+      listChannelVideos: async () => mockVideos,
+      getLatestVideoDate: async () => '2024-12-21T00:00:00.000Z', // Dec 21 midnight UTC
+      saveVideo: async (video: any) => {
+        savedVideos.push(video);
+      },
+      upsertChannel: async () => {},
+    };
+
+    const worker = await Worker.create({
+      connection: env.nativeConnection,
+      taskQueue: 'test',
+      workflowsPath: new URL('../../../dist/workflows', import.meta.url).pathname,
+      activities,
+    });
+
+    const result = await worker.runUntil(
+      env.client.workflow.execute(scrapeChannelWorkflow, {
+        args: [{ channelId: 'UC123', channelName: 'Test Channel', maxVideos: 50, triggerExtraction: false }],
+        taskQueue: 'test',
+        workflowId: 'test-scrape-timezone-1',
+      })
+    );
+
+    // Video should be included because normalized date (2024-12-22) > latest normalized date (2024-12-21)
+    expect(result.newVideosCount).toBe(1);
+    expect(savedVideos).toHaveLength(1);
+  });
 });
