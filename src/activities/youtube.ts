@@ -15,6 +15,14 @@ function parseUploadDate(uploadDate: string): string {
 }
 
 /**
+ * Converts ISO date format (YYYY-MM-DD) to yt-dlp format (YYYYMMDD)
+ */
+function formatDateForYtDlp(isoDate: string): string {
+  // Convert "2024-01-15" to "20240115"
+  return isoDate.replace(/-/g, '');
+}
+
+/**
  * Cleans VTT format transcript text by removing timestamps and formatting
  */
 function cleanVttTranscript(vtt: string): string {
@@ -75,6 +83,51 @@ export async function listChannelVideos(
   } catch (error) {
     throw error;
   }
+}
+
+/**
+ * Lists videos from a YouTube channel within a specific date range using yt-dlp
+ */
+export async function listChannelVideosInRange(
+  channelId: string,
+  startDate: string,
+  endDate: string,
+  maxVideos: number
+): Promise<YouTubeVideo[]> {
+  const cmd = [
+    'yt-dlp',
+    '--flat-playlist',
+    '--dump-json',
+    '--no-warnings',
+    '--dateafter', formatDateForYtDlp(startDate),
+    '--datebefore', formatDateForYtDlp(endDate),
+    '--playlist-end', String(maxVideos),
+    `https://www.youtube.com/channel/${channelId}/videos`,
+  ].join(' ');
+
+  const { stdout } = await execAsync(cmd, { maxBuffer: 50 * 1024 * 1024 });
+
+  const lines = stdout.trim().split('\n').filter(Boolean);
+  const videos: YouTubeVideo[] = [];
+
+  for (const line of lines) {
+    try {
+      const info: any = JSON.parse(line);
+      videos.push({
+        id: info.id,
+        title: info.title,
+        channelId: info.channel_id,
+        publishedAt: parseUploadDate(info.upload_date),
+        duration: info.duration,
+      });
+    } catch {
+      continue;
+    }
+
+    if (videos.length >= maxVideos) break;
+  }
+
+  return videos;
 }
 
 /**

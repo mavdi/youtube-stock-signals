@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { listChannelVideos, getVideoTranscript } from '../../activities/youtube.js';
+import { listChannelVideos, getVideoTranscript, listChannelVideosInRange } from '../../activities/youtube.js';
 import { exec } from 'child_process';
 
 vi.mock('child_process', () => ({
@@ -108,6 +108,49 @@ describe('youtube activities', () => {
 
       expect(result.videoId).toBe('abc123');
       expect(result.text).toBeNull();
+    });
+  });
+
+  describe('listChannelVideosInRange', () => {
+    it('includes date range parameters in command', async () => {
+      let capturedCommand = '';
+
+      mockExec.mockImplementation((cmd, opts, callback) => {
+        capturedCommand = cmd as string;
+        if (typeof opts === 'function') {
+          callback = opts;
+        }
+        (callback as Function)(null, { stdout: '[]', stderr: '' });
+        return {} as any;
+      });
+
+      await listChannelVideosInRange('UC123', '2024-01-01', '2024-12-31', 100);
+
+      expect(capturedCommand).toContain('--dateafter');
+      expect(capturedCommand).toContain('--datebefore');
+      expect(capturedCommand).toContain('20240101');
+      expect(capturedCommand).toContain('20241231');
+    });
+
+    it('parses videos within date range', async () => {
+      const ytDlpOutput = [
+        '{"id": "vid1", "title": "Jan Video", "channel_id": "UC123", "upload_date": "20240115", "duration": 100}',
+        '{"id": "vid2", "title": "Mar Video", "channel_id": "UC123", "upload_date": "20240315", "duration": 200}',
+      ].join('\n');
+
+      mockExec.mockImplementation((cmd, opts, callback) => {
+        if (typeof opts === 'function') {
+          callback = opts;
+        }
+        (callback as Function)(null, { stdout: ytDlpOutput, stderr: '' });
+        return {} as any;
+      });
+
+      const videos = await listChannelVideosInRange('UC123', '2024-01-01', '2024-12-31', 100);
+
+      expect(videos).toHaveLength(2);
+      expect(videos[0].id).toBe('vid1');
+      expect(videos[1].id).toBe('vid2');
     });
   });
 });
