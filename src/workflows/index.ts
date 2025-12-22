@@ -1,2 +1,3 @@
 export { scrapeChannelWorkflow, type ScrapeChannelInput, type ScrapeChannelResult } from './scrapeChannel.js';
 export { scrapeChannelsWorkflow, type ScrapeChannelsInput, type ScrapeChannelsResult } from './scrapeChannels.js';
+export { extractVideoWorkflow, type ExtractVideoInput, type ExtractVideoResult } from './extractVideo.js';

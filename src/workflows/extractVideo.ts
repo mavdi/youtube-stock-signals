@@ -1,0 +1,133 @@
+import { proxyActivities, log } from '@temporalio/workflow';
+import type { Video, Mention } from '../lib/schema.js';
+import type { ExtractionResult } from '../lib/schema.js';
+
+interface ExtractActivities {
+  getVideo(videoId: string): Promise<Video | null>;
+  getVideoTranscript(videoId: string): Promise<{ videoId: string; text: string | null }>;
+  saveVideo(video: Video): Promise<void>;
+  extractMentionsFromTranscript(videoId: string, transcript: string): Promise<ExtractionResult>;
+  saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<void>;
+}
+
+const activities = proxyActivities<ExtractActivities>({
+  startToCloseTimeout: '5m',
+  retry: {
+    maximumAttempts: 2,
+    initialInterval: '10s',
+  },
+});
+
+export interface ExtractVideoInput {
+  videoId: string;
+}
+
+export interface ExtractVideoResult {
+  videoId: string;
+  success: boolean;
+  skipped?: boolean;
+  hasTranscript: boolean;
+  mentionsExtracted: number;
+  error?: string;
+}
+
+export async function extractVideoWorkflow(
+  input: ExtractVideoInput
+): Promise<ExtractVideoResult> {
+  const { videoId } = input;
+
+  log.info('Starting video extraction', { videoId });
+
+  // Get video from database
+  const video = await activities.getVideo(videoId);
+
+  if (!video) {
+    log.error('Video not found', { videoId });
+    return {
+      videoId,
+      success: false,
+      hasTranscript: false,
+      mentionsExtracted: 0,
+      error: 'Video not found',
+    };
+  }
+
+  // Skip if already processed
+  if (video.processedAt) {
+    log.info('Video already processed, skipping', { videoId });
+    return {
+      videoId,
+      success: true,
+      skipped: true,
+      hasTranscript: Boolean(video.transcript),
+      mentionsExtracted: 0,
+    };
+  }
+
+  // Fetch transcript if not already stored
+  let transcript = video.transcript;
+
+  if (!transcript) {
+    log.info('Fetching transcript', { videoId });
+    const transcriptResult = await activities.getVideoTranscript(videoId);
+    transcript = transcriptResult.text;
+
+    // Save transcript to video
+    if (transcript) {
+      await activities.saveVideo({
+        ...video,
+        transcript,
+      });
+    }
+  }
+
+  // If no transcript available, mark as processed and return
+  if (!transcript) {
+    log.info('No transcript available', { videoId });
+    // Mark as processed by updating processedAt
+    await activities.saveVideo({
+      ...video,
+      processedAt: new Date().toISOString(),
+    });
+    return {
+      videoId,
+      success: true,
+      hasTranscript: false,
+      mentionsExtracted: 0,
+    };
+  }
+
+  log.info('Extracting mentions from transcript', { videoId, transcriptLength: transcript.length });
+
+  // Extract mentions using LLM
+  const extractedMentions = await activities.extractMentionsFromTranscript(videoId, transcript);
+
+  log.info('Extracted mentions', { videoId, count: extractedMentions.length });
+
+  // Save mentions if any
+  if (extractedMentions.length > 0) {
+    const mentions: Omit<Mention, 'id'>[] = extractedMentions.map((m) => ({
+      videoId,
+      ticker: m.ticker,
+      sentiment: m.sentiment,
+      confidence: m.confidence,
+      reasoning: m.reasoning || null,
+      extractedAt: new Date().toISOString(),
+    }));
+
+    await activities.saveMentions(mentions);
+  }
+
+  // Mark video as processed
+  await activities.saveVideo({
+    ...video,
+    processedAt: new Date().toISOString(),
+  });
+
+  return {
+    videoId,
+    success: true,
+    hasTranscript: true,
+    mentionsExtracted: extractedMentions.length,
+  };
+}

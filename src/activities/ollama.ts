@@ -27,7 +27,7 @@ async function callOllama(systemPrompt: string, userPrompt: string): Promise<str
     throw new Error(`Ollama API error: ${response.status} ${response.statusText}`);
   }
 
-  const data = await response.json();
+  const data = await response.json() as { response: string };
   return data.response;
 }
 
