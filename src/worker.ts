@@ -1,6 +1,15 @@
 import { Worker, NativeConnection } from '@temporalio/worker';
 import { getConfig } from './config/env.js';
 import { createDatabase } from './lib/db.js';
+import {
+  listChannelVideos,
+  listChannelVideosInRange,
+  getVideoTranscript,
+  loadChannelConfig,
+} from './activities/youtube.js';
+import { createDbActivities } from './activities/db.js';
+import { extractMentionsFromTranscript } from './activities/ollama.js';
+import { fetchDailyPrices, fetchPriceRange } from './activities/tiingo.js';
 
 async function run() {
   const config = getConfig();
@@ -8,6 +17,9 @@ async function run() {
   // Initialize database
   const db = createDatabase(config.databasePath);
   console.log(`Database initialized at ${config.databasePath}`);
+
+  // Create database activities with the db instance
+  const dbActivities = createDbActivities(db);
 
   // Create Temporal connection
   const connection = await NativeConnection.connect({
@@ -20,7 +32,20 @@ async function run() {
     namespace: config.temporalNamespace,
     taskQueue: config.temporalTaskQueue,
     workflowsPath: new URL('./workflows/index.js', import.meta.url).pathname,
-    activities: {}, // Will be populated in subsequent phases
+    activities: {
+      // YouTube activities
+      listChannelVideos,
+      listChannelVideosInRange,
+      getVideoTranscript,
+      loadChannelConfig,
+      // Database activities
+      ...dbActivities,
+      // Ollama activities
+      extractMentionsFromTranscript,
+      // Tiingo activities
+      fetchDailyPrices,
+      fetchPriceRange,
+    },
   });
 
   console.log(`Worker started, listening on task queue: ${config.temporalTaskQueue}`);
