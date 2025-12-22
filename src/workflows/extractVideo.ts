@@ -118,9 +118,10 @@ export async function extractVideoWorkflow(
     await activities.saveMentions(mentions);
   }
 
-  // Mark video as processed
+  // Mark video as processed (include transcript to avoid overwriting it)
   await activities.saveVideo({
     ...video,
+    transcript,
     processedAt: new Date().toISOString(),
   });
 

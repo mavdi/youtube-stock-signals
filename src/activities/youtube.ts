@@ -1,5 +1,8 @@
 import { exec } from 'child_process';
 import { promisify } from 'util';
+import { readFile, unlink, readdir } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import type { YouTubeVideo } from '../lib/youtube-types.js';
 
 const execAsync = promisify(exec);
@@ -47,20 +50,35 @@ function formatDateForYtDlp(isoDate: string): string {
  * Cleans VTT format transcript text by removing timestamps and formatting
  */
 function cleanVttTranscript(vtt: string): string {
-  // Remove WEBVTT header
-  let cleaned = vtt.replace(/^WEBVTT\s*\n/, '');
+  // Remove WEBVTT header and metadata lines
+  let cleaned = vtt.replace(/^WEBVTT[\s\S]*?\n\n/, '');
+  cleaned = cleaned.replace(/^Kind:.*\n/gm, '');
+  cleaned = cleaned.replace(/^Language:.*\n/gm, '');
 
-  // Remove timestamp lines (00:00:00.000 --> 00:00:05.000)
-  cleaned = cleaned.replace(/\d{2}:\d{2}:\d{2}\.\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}\.\d{3}\s*\n/g, '');
+  // Remove timestamp lines with any trailing attributes (align:start position:0% etc)
+  cleaned = cleaned.replace(/^\d{2}:\d{2}:\d{2}\.\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}\.\d{3}.*\n/gm, '');
 
   // Remove cue identifiers (numbers on their own line)
   cleaned = cleaned.replace(/^\d+\s*\n/gm, '');
 
-  // Remove alignment tags and other VTT formatting
+  // Remove VTT inline tags like <00:00:00.400><c> text</c>
+  cleaned = cleaned.replace(/<\d{2}:\d{2}:\d{2}\.\d{3}>/g, '');
+  cleaned = cleaned.replace(/<\/?c>/g, '');
   cleaned = cleaned.replace(/<[^>]+>/g, '');
 
-  // Collapse multiple newlines to single newline
-  cleaned = cleaned.replace(/\n{3,}/g, '\n\n');
+  // Remove duplicate consecutive lines (VTT often has repeated text)
+  const lines = cleaned.split('\n');
+  const deduped: string[] = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed && deduped[deduped.length - 1]?.trim() !== trimmed) {
+      deduped.push(trimmed);
+    }
+  }
+  cleaned = deduped.join(' ');
+
+  // Collapse multiple spaces
+  cleaned = cleaned.replace(/\s+/g, ' ');
 
   return cleaned.trim();
 }
@@ -162,6 +180,7 @@ export async function listChannelVideosInRange(
 
 /**
  * Fetches transcript for a YouTube video using yt-dlp
+ * Downloads subtitles to a temp file, reads and cleans the content
  */
 export async function getVideoTranscript(videoId: string): Promise<{
   videoId: string;
@@ -169,18 +188,37 @@ export async function getVideoTranscript(videoId: string): Promise<{
 }> {
   validateYouTubeId(videoId, 'video');
   const url = `https://www.youtube.com/watch?v=${videoId}`;
-
-  const cmd = `yt-dlp --write-auto-sub --sub-lang en --skip-download --print "%(subtitles)s" "${url}"`;
+  const tempDir = tmpdir();
+  const outputTemplate = join(tempDir, `transcript_${videoId}_${Date.now()}`);
 
   try {
-    const { stdout } = await execAsync(cmd);
+    // Download subtitles to temp file
+    const cmd = `yt-dlp --write-auto-sub --sub-lang en --skip-download --no-warnings -o "${outputTemplate}" "${url}"`;
+    await execAsync(cmd, { timeout: 120000 });
 
-    // If we get output, clean it and return
-    const text = stdout.trim().length > 0 ? cleanVttTranscript(stdout) : stdout.trim();
+    // Find the downloaded subtitle file (could be .en.vtt or .en.ttml etc)
+    const files = await readdir(tempDir);
+    const subtitleFile = files.find(f => f.startsWith(`transcript_${videoId}_`) && (f.endsWith('.vtt') || f.endsWith('.ttml')));
 
+    if (!subtitleFile) {
+      return { videoId, text: null };
+    }
+
+    const subtitlePath = join(tempDir, subtitleFile);
+    const rawContent = await readFile(subtitlePath, 'utf-8');
+
+    // Clean up temp file
+    try {
+      await unlink(subtitlePath);
+    } catch {
+      // Ignore cleanup errors
+    }
+
+    // Clean and return the transcript
+    const text = cleanVttTranscript(rawContent);
     return {
       videoId,
-      text,
+      text: text.length > 0 ? text : null,
     };
   } catch (error) {
     // If no transcript available, return null text instead of throwing
