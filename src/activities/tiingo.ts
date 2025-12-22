@@ -1,0 +1,83 @@
+import type { Price } from '../lib/schema.js';
+
+const TIINGO_BASE_URL = 'https://api.tiingo.com';
+
+interface TiingoPriceResponse {
+  date: string;
+  close: number;
+  adjClose?: number;
+  open?: number;
+  high?: number;
+  low?: number;
+  volume?: number;
+}
+
+function formatDate(isoDate: string): string {
+  // Convert "2024-12-15T00:00:00+00:00" to "2024-12-15"
+  return isoDate.split('T')[0];
+}
+
+export async function fetchDailyPrices(
+  tickers: string[],
+  date: string,
+  apiKey: string
+): Promise<Price[]> {
+  const prices: Price[] = [];
+
+  for (const ticker of tickers) {
+    try {
+      const url = `${TIINGO_BASE_URL}/tiingo/daily/${ticker}/prices?startDate=${date}&endDate=${date}&token=${apiKey}`;
+
+      const response = await fetch(url);
+
+      if (!response.ok) {
+        console.warn(`Tiingo API error for ${ticker}: ${response.status}`);
+        continue;
+      }
+
+      const data = (await response.json()) as TiingoPriceResponse[];
+
+      if (data.length > 0) {
+        prices.push({
+          ticker: ticker.toUpperCase(),
+          date: formatDate(data[0].date),
+          close: data[0].adjClose ?? data[0].close,
+        });
+      }
+    } catch (error) {
+      console.error(`Failed to fetch price for ${ticker}:`, error);
+      continue;
+    }
+  }
+
+  return prices;
+}
+
+export async function fetchPriceRange(
+  ticker: string,
+  startDate: string,
+  endDate: string,
+  apiKey: string
+): Promise<Price[]> {
+  try {
+    const url = `${TIINGO_BASE_URL}/tiingo/daily/${ticker}/prices?startDate=${startDate}&endDate=${endDate}&token=${apiKey}`;
+
+    const response = await fetch(url);
+
+    if (!response.ok) {
+      console.warn(`Tiingo API error for ${ticker}: ${response.status}`);
+      return [];
+    }
+
+    const data = (await response.json()) as TiingoPriceResponse[];
+
+    return data.map((d) => ({
+      ticker: ticker.toUpperCase(),
+      date: formatDate(d.date),
+      close: d.adjClose ?? d.close,
+    }));
+  } catch (error) {
+    console.error(`Failed to fetch price range for ${ticker}:`, error);
+    return [];
+  }
+}
