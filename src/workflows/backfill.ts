@@ -73,10 +73,24 @@ export async function backfillWorkflow(input: BackfillInput): Promise<BackfillRe
     channelName,
     startDate,
     endDate,
-    maxVideos,
-    checkDays,
-    thresholdPct,
+    maxVideos = 50,
+    checkDays = 30,
+    thresholdPct = 5,
   } = input;
+
+  // Validate required inputs
+  if (!channelId) {
+    throw new Error('backfillWorkflow: channelId is required');
+  }
+  if (!channelName) {
+    throw new Error('backfillWorkflow: channelName is required');
+  }
+  if (!startDate) {
+    throw new Error('backfillWorkflow: startDate is required');
+  }
+  if (!endDate) {
+    throw new Error('backfillWorkflow: endDate is required');
+  }
 
   log.info('Starting backfill', { channelId, startDate, endDate });
 

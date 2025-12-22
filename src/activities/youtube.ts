@@ -22,8 +22,13 @@ function validateYouTubeId(id: string, type: 'channel' | 'video'): void {
 
 /**
  * Converts yt-dlp upload_date format (YYYYMMDD) to ISO 8601
+ * Returns current date if upload_date is not available (common with --flat-playlist)
  */
-function parseUploadDate(uploadDate: string): string {
+function parseUploadDate(uploadDate: string | undefined): string {
+  if (!uploadDate) {
+    // Flat playlist mode doesn't always return upload_date
+    return new Date().toISOString();
+  }
   const year = uploadDate.substring(0, 4);
   const month = uploadDate.substring(4, 6);
   const day = uploadDate.substring(6, 8);
@@ -62,6 +67,7 @@ function cleanVttTranscript(vtt: string): string {
 
 /**
  * Lists recent videos from a YouTube channel using yt-dlp
+ * Uses --skip-download to get full metadata (including upload_date) without downloading videos
  */
 export async function listChannelVideos(
   channelId: string,
@@ -70,20 +76,26 @@ export async function listChannelVideos(
   validateYouTubeId(channelId, 'channel');
   const url = `https://www.youtube.com/channel/${channelId}/videos`;
 
-  const cmd = `yt-dlp --flat-playlist --dump-json --playlist-end ${maxVideos} "${url}"`;
+  // Use --skip-download with --dump-json to get full metadata including upload_date
+  // --flat-playlist is faster but doesn't return upload_date
+  const cmd = `yt-dlp --skip-download --dump-json --playlist-end ${maxVideos} --no-warnings "${url}"`;
 
   try {
-    const { stdout } = await execAsync(cmd);
+    const { stdout } = await execAsync(cmd, { maxBuffer: 50 * 1024 * 1024 });
 
-    // Handle both single JSON array and line-by-line JSON format
+    // yt-dlp outputs one JSON object per line
     const trimmed = stdout.trim();
+    if (!trimmed) {
+      return [];
+    }
+
     let rawData: any[];
 
     if (trimmed.startsWith('[')) {
       // Single JSON array (test mock format)
       rawData = JSON.parse(trimmed);
     } else {
-      // yt-dlp outputs one JSON object per line for --flat-playlist
+      // yt-dlp outputs one JSON object per line
       const lines = trimmed.split('\n').filter(line => line.length > 0);
       rawData = lines.map(line => JSON.parse(line));
     }
@@ -91,7 +103,7 @@ export async function listChannelVideos(
     const videos: YouTubeVideo[] = rawData.map(data => ({
       id: data.id,
       title: data.title,
-      channelId: data.channel_id,
+      channelId: data.channel_id || channelId,
       publishedAt: parseUploadDate(data.upload_date),
       duration: data.duration,
     }));

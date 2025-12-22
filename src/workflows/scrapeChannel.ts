@@ -45,7 +45,20 @@ export interface ScrapeChannelResult {
 export async function scrapeChannelWorkflow(
   input: ScrapeChannelInput
 ): Promise<ScrapeChannelResult> {
-  const { channelId, channelName, maxVideos, triggerExtraction = true } = input;
+  const {
+    channelId,
+    channelName,
+    maxVideos = 10,
+    triggerExtraction = true,
+  } = input;
+
+  // Validate required inputs
+  if (!channelId) {
+    throw new Error('scrapeChannelWorkflow: channelId is required');
+  }
+  if (!channelName) {
+    throw new Error('scrapeChannelWorkflow: channelName is required');
+  }
 
   log.info('Starting channel scrape', { channelId, channelName });
 

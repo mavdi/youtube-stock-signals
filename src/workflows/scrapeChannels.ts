@@ -30,7 +30,16 @@ export interface ScrapeChannelsResult {
 export async function scrapeChannelsWorkflow(
   input: ScrapeChannelsInput
 ): Promise<ScrapeChannelsResult> {
-  const { configPath, maxVideosPerChannel, staggerMs } = input;
+  const {
+    configPath,
+    maxVideosPerChannel = 10,
+    staggerMs = 1000,
+  } = input;
+
+  // Validate required inputs
+  if (!configPath) {
+    throw new Error('scrapeChannelsWorkflow: configPath is required');
+  }
 
   log.info('Starting scrapeChannels workflow', { configPath });
 
