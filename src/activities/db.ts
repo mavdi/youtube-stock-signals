@@ -145,6 +145,8 @@ export interface DbActivities {
   getMentionsForVideo(videoId: string): Promise<Mention[]>;
   getUnscoredMentions(cutoffDate: string): Promise<Mention[]>;
   getRecentMentionTickers(days: number): Promise<string[]>;
+  getUnscoredMentionsOlderThan(days: number): Promise<(Mention & { videoPublishedAt: string })[]>;
+  getVideoPublishDate(videoId: string): Promise<string | null>;
 
   // Price operations
   savePrice(price: Price): Promise<void>;
@@ -232,6 +234,19 @@ export function createDbActivities(db: Database.Database): DbActivities {
   const getRecentMentionTickersStmt = db.prepare<[number]>(`
     SELECT DISTINCT ticker FROM mentions
     WHERE extracted_at >= datetime('now', '-' || ? || ' days')
+  `);
+
+  const getUnscoredMentionsOlderThanStmt = db.prepare<[number]>(`
+    SELECT m.*, v.published_at as video_published_at
+    FROM mentions m
+    JOIN videos v ON m.video_id = v.id
+    LEFT JOIN outcomes o ON m.id = o.mention_id
+    WHERE o.mention_id IS NULL
+      AND v.published_at < datetime('now', '-' || ? || ' days')
+  `);
+
+  const getVideoPublishDateStmt = db.prepare<[string]>(`
+    SELECT published_at FROM videos WHERE id = ?
   `);
 
   // Prepared statements for prices
@@ -386,6 +401,19 @@ export function createDbActivities(db: Database.Database): DbActivities {
     async getRecentMentionTickers(days: number): Promise<string[]> {
       const rows = getRecentMentionTickersStmt.all(days) as { ticker: string }[];
       return rows.map((r) => r.ticker);
+    },
+
+    async getUnscoredMentionsOlderThan(days: number) {
+      const rows = getUnscoredMentionsOlderThanStmt.all(days) as any[];
+      return rows.map((row) => ({
+        ...mentionRowToMention(row),
+        videoPublishedAt: row.video_published_at,
+      }));
+    },
+
+    async getVideoPublishDate(videoId: string) {
+      const row = getVideoPublishDateStmt.get(videoId) as { published_at: string } | undefined;
+      return row?.published_at ?? null;
     },
 
     // Price operations

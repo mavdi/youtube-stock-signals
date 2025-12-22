@@ -197,4 +197,86 @@ describe('database activities', () => {
       expect(tickers).toContain('NVDA');
     });
   });
+
+  describe('scoring', () => {
+    beforeEach(async () => {
+      await activities.upsertChannel({
+        id: 'UC123',
+        name: 'Test Channel',
+        addedAt: new Date().toISOString(),
+      });
+
+      // Create video from 20 days ago
+      const videoDate = new Date();
+      videoDate.setDate(videoDate.getDate() - 20);
+
+      await activities.saveVideo({
+        id: 'vid123',
+        channelId: 'UC123',
+        title: 'Test Video',
+        publishedAt: videoDate.toISOString(),
+        transcript: 'Some transcript',
+        processedAt: videoDate.toISOString(),
+      });
+
+      await activities.saveMentions([
+        {
+          videoId: 'vid123',
+          ticker: 'AAPL',
+          sentiment: 'bullish',
+          confidence: 0.8,
+          reasoning: null,
+          extractedAt: videoDate.toISOString(),
+        },
+      ]);
+    });
+
+    it('gets unscored mentions older than N days', async () => {
+      const mentions = await activities.getUnscoredMentionsOlderThan(14);
+
+      expect(mentions).toHaveLength(1);
+      expect(mentions[0].ticker).toBe('AAPL');
+    });
+
+    it('gets video publish date for a mention', async () => {
+      const mentions = await activities.getUnscoredMentionsOlderThan(14);
+      const videoDate = await activities.getVideoPublishDate(mentions[0].videoId);
+
+      expect(videoDate).toBeDefined();
+    });
+
+    it('saves and retrieves outcome', async () => {
+      const mentions = await activities.getUnscoredMentionsOlderThan(14);
+
+      await activities.saveOutcome({
+        mentionId: mentions[0].id!,
+        priceAtVideo: 150.00,
+        priceAtCheck: 156.00,
+        pctChange: 4.0,
+        correct: true,
+        scoredAt: new Date().toISOString(),
+      });
+
+      const outcome = await activities.getOutcome(mentions[0].id!);
+      expect(outcome).not.toBeNull();
+      expect(outcome?.correct).toBe(true);
+      expect(outcome?.pctChange).toBe(4.0);
+    });
+
+    it('excludes already scored mentions', async () => {
+      const mentions = await activities.getUnscoredMentionsOlderThan(14);
+
+      await activities.saveOutcome({
+        mentionId: mentions[0].id!,
+        priceAtVideo: 150.00,
+        priceAtCheck: 156.00,
+        pctChange: 4.0,
+        correct: true,
+        scoredAt: new Date().toISOString(),
+      });
+
+      const unscoredAfter = await activities.getUnscoredMentionsOlderThan(14);
+      expect(unscoredAfter).toHaveLength(0);
+    });
+  });
 });
