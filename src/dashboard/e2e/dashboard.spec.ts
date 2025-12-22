@@ -79,7 +79,8 @@ test.describe('Workflow Dashboard', () => {
 
     await page.route('/api/workflows/summary', async (route) => {
       callCount++;
-      const running = callCount === 1 ? 1 : 5;
+      // First 2 calls return 1 running (initial + potential retry), then 5
+      const running = callCount <= 2 ? 1 : 5;
 
       await route.fulfill({
         status: 200,
@@ -96,11 +97,12 @@ test.describe('Workflow Dashboard', () => {
 
     await page.goto('/');
 
-    // First load shows 1 running
-    await expect(page.locator('[data-testid="workflow-node-extractVideo"]')).toContainText('1 running');
+    // First load shows 1 running - wait for node to be visible first
+    const node = page.locator('[data-testid="workflow-node-extractVideo"]');
+    await expect(node).toBeVisible();
+    await expect(node).toContainText('1 running');
 
-    // Wait for poll (3 seconds) and check update
-    await page.waitForTimeout(4000);
-    await expect(page.locator('[data-testid="workflow-node-extractVideo"]')).toContainText('5 running');
+    // Wait for poll (3 seconds) and check update - use polling assertion
+    await expect(node).toContainText('5 running', { timeout: 10000 });
   });
 });
