@@ -4,3 +4,4 @@ export { extractVideoWorkflow, type ExtractVideoInput, type ExtractVideoResult }
 export { trackPricesWorkflow, type TrackPricesInput, type TrackPricesResult } from './trackPrices.js';
 export { scoreAccuracyWorkflow, type ScoreAccuracyInput, type ScoreAccuracyResult } from './scoreAccuracy.js';
 export { buildFeaturesWorkflow, type BuildFeaturesInput, type BuildFeaturesResult } from './buildFeatures.js';
+export { backfillWorkflow, type BackfillInput, type BackfillResult } from './backfill.js';
