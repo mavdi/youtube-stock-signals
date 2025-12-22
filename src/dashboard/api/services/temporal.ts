@@ -1,4 +1,4 @@
-import type { WorkflowSummary } from '../types.js';
+import type { WorkflowSummary, WorkflowEdge } from '../types.js';
 
 interface MockExecution {
   workflowType: string;
@@ -41,5 +41,17 @@ export class TemporalService {
     }
 
     return Array.from(summaryMap.values());
+  }
+
+  getWorkflowEdges(): WorkflowEdge[] {
+    // Static workflow relationships based on our pipeline
+    return [
+      { source: 'scrapeChannels', target: 'scrapeChannel' },
+      { source: 'scrapeChannel', target: 'extractVideo' },
+      { source: 'extractVideo', target: 'trackPrices' },
+      { source: 'trackPrices', target: 'scoreAccuracy' },
+      { source: 'scoreAccuracy', target: 'buildFeatures' },
+      { source: 'backfillAll', target: 'backfill' },
+    ];
   }
 }

@@ -69,4 +69,14 @@ describe('TemporalService', () => {
       expect(summaries.find(s => s.workflowType === 'scrapeChannel')?.failed).toBe(1);
     });
   });
+
+  describe('getWorkflowEdges', () => {
+    it('returns workflow relationships', () => {
+      const service = new TemporalService();
+      const edges = service.getWorkflowEdges();
+
+      expect(edges).toContainEqual({ source: 'scrapeChannels', target: 'scrapeChannel' });
+      expect(edges).toContainEqual({ source: 'scrapeChannel', target: 'extractVideo' });
+    });
+  });
 });
