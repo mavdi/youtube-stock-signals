@@ -134,6 +134,8 @@ export async function listChannelVideos(
 
 /**
  * Lists videos from a YouTube channel within a specific date range using yt-dlp
+ * Uses --skip-download to get full metadata including upload_date
+ * Date filtering is done in code since --dateafter/--datebefore don't work with --skip-download
  */
 export async function listChannelVideosInRange(
   channelId: string,
@@ -142,35 +144,49 @@ export async function listChannelVideosInRange(
   maxVideos: number
 ): Promise<YouTubeVideo[]> {
   validateYouTubeId(channelId, 'channel');
-  const cmd = [
-    'yt-dlp',
-    '--flat-playlist',
-    '--dump-json',
-    '--no-warnings',
-    '--dateafter', formatDateForYtDlp(startDate),
-    '--datebefore', formatDateForYtDlp(endDate),
-    '--playlist-end', String(maxVideos),
-    `https://www.youtube.com/channel/${channelId}/videos`,
-  ].join(' ');
+
+  // Fetch more videos to account for date filtering (3x the requested amount)
+  const fetchLimit = maxVideos * 3;
+  const url = `https://www.youtube.com/channel/${channelId}/videos`;
+  const cmd = `yt-dlp --skip-download --dump-json --playlist-end ${fetchLimit} --no-warnings "${url}"`;
 
   const { stdout } = await execAsync(cmd, { maxBuffer: 50 * 1024 * 1024 });
 
-  const lines = stdout.trim().split('\n').filter(Boolean);
+  const trimmed = stdout.trim();
+  if (!trimmed) {
+    return [];
+  }
+
+  // Parse start/end dates for comparison
+  const startYYYYMMDD = formatDateForYtDlp(startDate);
+  const endYYYYMMDD = formatDateForYtDlp(endDate);
+
+  let rawData: any[];
+  if (trimmed.startsWith('[')) {
+    rawData = JSON.parse(trimmed);
+  } else {
+    const lines = trimmed.split('\n').filter(line => line.length > 0);
+    rawData = lines.map(line => JSON.parse(line));
+  }
+
   const videos: YouTubeVideo[] = [];
 
-  for (const line of lines) {
-    try {
-      const info: any = JSON.parse(line);
-      videos.push({
-        id: info.id,
-        title: info.title,
-        channelId: info.channel_id || channelId, // flat-playlist doesn't return channel_id
-        publishedAt: parseUploadDate(info.upload_date),
-        duration: info.duration,
-      });
-    } catch {
+  for (const data of rawData) {
+    // Skip if no upload_date (shouldn't happen with --skip-download)
+    if (!data.upload_date) continue;
+
+    // Filter by date range (upload_date is YYYYMMDD format)
+    if (data.upload_date < startYYYYMMDD || data.upload_date > endYYYYMMDD) {
       continue;
     }
+
+    videos.push({
+      id: data.id,
+      title: data.title,
+      channelId: data.channel_id || channelId,
+      publishedAt: parseUploadDate(data.upload_date),
+      duration: data.duration,
+    });
 
     if (videos.length >= maxVideos) break;
   }
