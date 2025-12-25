@@ -252,4 +252,37 @@ describe('database setup', () => {
       expect(fetchedAtCol.notnull).toBe(1); // NOT NULL constraint
     });
   });
+
+  describe('unknown_tickers table', () => {
+    it('should create unknown_tickers table on initialization', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const result = db.prepare(`
+        SELECT name FROM sqlite_master
+        WHERE type='table' AND name='unknown_tickers'
+      `).get();
+      expect(result).toBeDefined();
+      expect((result as {name: string}).name).toBe('unknown_tickers');
+    });
+
+    it('should have correct columns', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(unknown_tickers)`).all();
+      const columnNames = columns.map((c: any) => c.name);
+      expect(columnNames).toContain('ticker');
+      expect(columnNames).toContain('first_seen_at');
+      expect(columnNames).toContain('occurrences');
+      expect(columnNames).toContain('resolved');
+      expect(columnNames).toContain('resolved_to');
+    });
+
+    it('should have index on resolved column', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const indexes = db.prepare(`
+        SELECT name FROM sqlite_master
+        WHERE type='index' AND tbl_name='unknown_tickers'
+      `).all();
+      const indexNames = indexes.map((i: any) => i.name);
+      expect(indexNames).toContain('idx_unknown_tickers_resolved');
+    });
+  });
 });

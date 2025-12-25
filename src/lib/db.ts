@@ -83,6 +83,15 @@ const SCHEMA = `
     fetched_at TEXT NOT NULL
   );
 
+  -- Unknown tickers for review
+  CREATE TABLE IF NOT EXISTS unknown_tickers (
+    ticker TEXT PRIMARY KEY,
+    first_seen_at TEXT NOT NULL,
+    occurrences INTEGER DEFAULT 1,
+    resolved INTEGER DEFAULT 0,
+    resolved_to TEXT
+  );
+
   -- Indexes for common queries
   CREATE INDEX IF NOT EXISTS idx_videos_channel ON videos(channel_id);
   CREATE INDEX IF NOT EXISTS idx_videos_published ON videos(published_at);
@@ -92,6 +101,7 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_channel_features_date ON channel_features(date);
   CREATE INDEX IF NOT EXISTS idx_valid_tickers_exchange ON valid_tickers(exchange);
   CREATE INDEX IF NOT EXISTS idx_valid_tickers_asset_type ON valid_tickers(asset_type);
+  CREATE INDEX IF NOT EXISTS idx_unknown_tickers_resolved ON unknown_tickers(resolved);
 `;
 
 export function createDatabase(path: string): Database.Database {
