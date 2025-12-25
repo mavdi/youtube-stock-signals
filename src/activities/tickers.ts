@@ -1,4 +1,5 @@
 import { getDatabase } from '../lib/db';
+import { applyAlias } from '../config/ticker-aliases';
 
 export interface ValidTickerInfo {
   ticker: string;
@@ -129,4 +130,54 @@ export async function getUnknownTickers(
   query += ` LIMIT ?`;
 
   return db.prepare(query).all(limit) as UnknownTickerInfo[];
+}
+
+export interface NormalizeResult {
+  original: string;
+  normalized: string;
+  valid: boolean;
+  isEquity: boolean;
+  exchange?: string;
+}
+
+/**
+ * Normalize a ticker symbol.
+ *
+ * 1. Applies alias mapping (e.g., FB → META)
+ * 2. Looks up in valid_tickers cache
+ * 3. Logs unknown tickers for review
+ *
+ * @param ticker - The ticker to normalize (case-insensitive)
+ * @returns Normalization result with validity info
+ */
+export async function normalizeTicker(ticker: string): Promise<NormalizeResult> {
+  const original = ticker;
+  const upper = ticker.toUpperCase();
+
+  // Step 1: Apply alias map
+  const afterAlias = applyAlias(upper);
+
+  // Step 2: Lookup in valid_tickers
+  const tickerInfo = await lookupValidTicker(afterAlias);
+
+  if (!tickerInfo) {
+    // Unknown ticker - log for review
+    await logUnknownTicker(afterAlias);
+    return {
+      original,
+      normalized: afterAlias,
+      valid: false,
+      isEquity: false,
+    };
+  }
+
+  const isEquity = tickerInfo.assetType === 'Stock';
+
+  return {
+    original,
+    normalized: afterAlias,
+    valid: true,
+    isEquity,
+    exchange: tickerInfo.exchange ?? undefined,
+  };
 }

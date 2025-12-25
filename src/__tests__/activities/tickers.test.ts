@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { lookupValidTicker, upsertValidTickers, logUnknownTicker, getUnknownTickers } from '../../activities/tickers';
+import { lookupValidTicker, upsertValidTickers, logUnknownTicker, getUnknownTickers, normalizeTicker, NormalizeResult } from '../../activities/tickers';
 import { getDatabase, initDatabase } from '../../lib/db';
 
 describe('tickers activity', () => {
@@ -170,6 +170,76 @@ describe('tickers activity', () => {
         const result = await getUnknownTickers({ pendingOnly: true, limit: 1 });
         expect(result.length).toBe(1);
       });
+    });
+  });
+
+  describe('normalizeTicker', () => {
+    beforeEach(async () => {
+      initDatabase(':memory:');
+      // Seed valid tickers
+      await upsertValidTickers([
+        { ticker: 'AAPL', name: 'Apple Inc.', exchange: 'NASDAQ', assetType: 'Stock', startDate: null, endDate: null },
+        { ticker: 'META', name: 'Meta Platforms', exchange: 'NASDAQ', assetType: 'Stock', startDate: null, endDate: null },
+        { ticker: 'GOOGL', name: 'Alphabet Class A', exchange: 'NASDAQ', assetType: 'Stock', startDate: null, endDate: null },
+        { ticker: 'GOOG', name: 'Alphabet Class C', exchange: 'NASDAQ', assetType: 'Stock', startDate: null, endDate: null },
+        { ticker: 'BTC', name: 'Bitcoin', exchange: 'CRYPTO', assetType: 'Crypto', startDate: null, endDate: null },
+        { ticker: 'X', name: 'X Corp', exchange: 'NYSE', assetType: 'Stock', startDate: null, endDate: null },
+      ]);
+    });
+
+    it('should return valid=true, isEquity=true for valid stock ticker', async () => {
+      const result = await normalizeTicker('AAPL');
+      expect(result).toEqual({
+        original: 'AAPL',
+        normalized: 'AAPL',
+        valid: true,
+        isEquity: true,
+        exchange: 'NASDAQ',
+      });
+    });
+
+    it('should apply alias FB → META', async () => {
+      const result = await normalizeTicker('FB');
+      expect(result.original).toBe('FB');
+      expect(result.normalized).toBe('META');
+      expect(result.valid).toBe(true);
+      expect(result.isEquity).toBe(true);
+    });
+
+    it('should apply alias TWTR → X', async () => {
+      const result = await normalizeTicker('TWTR');
+      expect(result.normalized).toBe('X');
+      expect(result.valid).toBe(true);
+    });
+
+    it('should NOT map GOOGL to GOOG (different share classes)', async () => {
+      const result = await normalizeTicker('GOOGL');
+      expect(result.normalized).toBe('GOOGL');
+      expect(result.valid).toBe(true);
+    });
+
+    it('should return isEquity=false for crypto', async () => {
+      const result = await normalizeTicker('BTC');
+      expect(result.valid).toBe(true);
+      expect(result.isEquity).toBe(false);
+    });
+
+    it('should return valid=false and log unknown ticker', async () => {
+      const result = await normalizeTicker('XYZFAKE');
+      expect(result.valid).toBe(false);
+      expect(result.isEquity).toBe(false);
+
+      // Check it was logged
+      const db = getDatabase();
+      const logged = db.prepare('SELECT * FROM unknown_tickers WHERE ticker = ?').get('XYZFAKE') as any;
+      expect(logged).toBeDefined();
+      expect(logged.occurrences).toBe(1);
+    });
+
+    it('should be case-insensitive', async () => {
+      const result = await normalizeTicker('aapl');
+      expect(result.normalized).toBe('AAPL');
+      expect(result.valid).toBe(true);
     });
   });
 });
