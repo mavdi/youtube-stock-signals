@@ -1,6 +1,7 @@
 import { proxyActivities, log } from '@temporalio/workflow';
 import type { Video, Mention } from '../lib/schema.js';
 import type { ExtractionResult } from '../lib/schema.js';
+import { normalizeToMarketDate } from '../lib/market-date.js';
 
 interface ExtractActivities {
   getVideo(videoId: string): Promise<Video | null>;
@@ -106,6 +107,9 @@ export async function extractVideoWorkflow(
 
   // Save mentions if any
   if (extractedMentions.length > 0) {
+    // Derive mention_date from video published_at
+    const mentionDate = normalizeToMarketDate(video.publishedAt);
+
     const mentions: Omit<Mention, 'id'>[] = extractedMentions.map((m) => ({
       videoId,
       ticker: m.ticker,
@@ -113,6 +117,10 @@ export async function extractVideoWorkflow(
       confidence: m.confidence,
       reasoning: m.reasoning || null,
       extractedAt: new Date().toISOString(),
+      mentionDate,
+      prediction: m.prediction || null,
+      priceTarget: m.priceTarget || null,
+      timeframe: m.timeframe || null,
     }));
 
     await activities.saveMentions(mentions);

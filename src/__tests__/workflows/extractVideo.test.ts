@@ -231,4 +231,72 @@ describe('extractVideoWorkflow', () => {
     expect(savedMentions).toHaveLength(0);
     expect(transcriptFetched).toBe(false);
   });
+
+  it('should save mention_date derived from video published_at', async () => {
+    const mockVideo: Video = {
+      id: 'video5',
+      channelId: 'UC123',
+      title: 'Test Video for Date Derivation',
+      publishedAt: '2024-06-15T14:30:00.000Z',
+      transcript: null,
+      processedAt: null,
+    };
+
+    const mockTranscript = 'NVDA looks bullish for next quarter. Price target $150.';
+
+    const mockExtractionResult: ExtractionResult = [
+      {
+        ticker: 'NVDA',
+        sentiment: 'bullish',
+        confidence: 0.85,
+        reasoning: 'Strong growth expected',
+        prediction: 'Will reach $150',
+        priceTarget: 150,
+        timeframe: 'next quarter',
+      },
+    ];
+
+    const savedMentions: Omit<Mention, 'id'>[] = [];
+
+    const activities = {
+      getVideo: async (id: string) => mockVideo,
+      getVideoTranscript: async (videoId: string) => ({
+        videoId,
+        text: mockTranscript,
+      }),
+      extractMentionsFromTranscript: async (videoId: string, transcript: string) =>
+        mockExtractionResult,
+      saveMentions: async (mentions: Omit<Mention, 'id'>[]) => {
+        savedMentions.push(...mentions);
+      },
+      saveVideo: async (video: Video) => {},
+    };
+
+    const worker = await Worker.create({
+      connection: env.nativeConnection,
+      taskQueue: 'test',
+      workflowsPath: new URL('../../../dist/workflows/extractVideo.js', import.meta.url).pathname,
+      activities,
+    });
+
+    const result = await worker.runUntil(
+      env.client.workflow.execute(extractVideoWorkflow, {
+        args: [{ videoId: 'video5' }],
+        taskQueue: 'test',
+        workflowId: 'test-extract-5',
+      })
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.mentionsExtracted).toBe(1);
+    expect(savedMentions).toHaveLength(1);
+
+    // Verify the mention_date is derived from video publishedAt
+    expect(savedMentions[0].mentionDate).toBe('2024-06-15');
+
+    // Verify new fields are passed through from extraction
+    expect(savedMentions[0].prediction).toBe('Will reach $150');
+    expect(savedMentions[0].priceTarget).toBe(150);
+    expect(savedMentions[0].timeframe).toBe('next quarter');
+  });
 });
