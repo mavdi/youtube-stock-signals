@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { lookupValidTicker, upsertValidTickers, logUnknownTicker, getUnknownTickers, normalizeTicker, NormalizeResult } from '../../activities/tickers';
+import { lookupValidTicker, upsertValidTickers, logUnknownTicker, getUnknownTickers, normalizeTicker, NormalizeResult, resolveUnknownTicker } from '../../activities/tickers';
 import { getDatabase, initDatabase } from '../../lib/db';
 
 describe('tickers activity', () => {
@@ -240,6 +240,44 @@ describe('tickers activity', () => {
       const result = await normalizeTicker('aapl');
       expect(result.normalized).toBe('AAPL');
       expect(result.valid).toBe(true);
+    });
+  });
+
+  describe('resolveUnknownTicker', () => {
+    beforeEach(async () => {
+      initDatabase(':memory:');
+      await logUnknownTicker('OLDTICKER');
+      await logUnknownTicker('BADTICKER');
+    });
+
+    it('should mark ticker as resolved with alias', async () => {
+      await resolveUnknownTicker('OLDTICKER', 'alias', 'NEWTICKER');
+
+      const db = getDatabase();
+      const result = db.prepare('SELECT * FROM unknown_tickers WHERE ticker = ?').get('OLDTICKER') as any;
+      expect(result.resolved).toBe(1);
+      expect(result.resolved_to).toBe('NEWTICKER');
+    });
+
+    it('should mark ticker as ignored', async () => {
+      await resolveUnknownTicker('BADTICKER', 'ignore');
+
+      const db = getDatabase();
+      const result = db.prepare('SELECT * FROM unknown_tickers WHERE ticker = ?').get('BADTICKER') as any;
+      expect(result.resolved).toBe(2);
+      expect(result.resolved_to).toBeNull();
+    });
+
+    it('should not re-log resolved ticker', async () => {
+      await resolveUnknownTicker('OLDTICKER', 'ignore');
+
+      // Try to log again
+      await logUnknownTicker('OLDTICKER');
+
+      const db = getDatabase();
+      const result = db.prepare('SELECT occurrences FROM unknown_tickers WHERE ticker = ?').get('OLDTICKER') as any;
+      // Occurrences should not increase for resolved ticker
+      expect(result.occurrences).toBe(1);
     });
   });
 });

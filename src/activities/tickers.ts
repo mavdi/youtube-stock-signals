@@ -88,6 +88,32 @@ export interface GetUnknownTickersOptions {
   limit?: number;
 }
 
+export type ResolutionType = 'alias' | 'ignore';
+
+/**
+ * Resolve an unknown ticker.
+ *
+ * @param ticker - The unknown ticker to resolve
+ * @param resolution - 'alias' (map to valid ticker) or 'ignore' (mark as invalid)
+ * @param resolvedTo - The valid ticker to map to (required if resolution='alias')
+ */
+export async function resolveUnknownTicker(
+  ticker: string,
+  resolution: ResolutionType,
+  resolvedTo?: string
+): Promise<void> {
+  const db = getDatabase();
+  const upper = ticker.toUpperCase();
+
+  const resolvedCode = resolution === 'alias' ? 1 : 2;
+
+  db.prepare(`
+    UPDATE unknown_tickers
+    SET resolved = ?, resolved_to = ?
+    WHERE ticker = ?
+  `).run(resolvedCode, resolvedTo?.toUpperCase() ?? null, upper);
+}
+
 /**
  * Log an unknown ticker for later review.
  * Increments occurrence count if already exists.
@@ -95,6 +121,14 @@ export interface GetUnknownTickersOptions {
 export async function logUnknownTicker(ticker: string): Promise<void> {
   const db = getDatabase();
   const upper = ticker.toUpperCase();
+
+  // Check if already resolved
+  const existing = db.prepare('SELECT resolved FROM unknown_tickers WHERE ticker = ?').get(upper) as { resolved: number } | undefined;
+
+  if (existing && existing.resolved > 0) {
+    // Already resolved, don't re-log
+    return;
+  }
 
   db.prepare(`
     INSERT INTO unknown_tickers (ticker, first_seen_at, occurrences)
