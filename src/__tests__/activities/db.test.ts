@@ -610,4 +610,65 @@ describe('database activities', () => {
       expect(channel?.subscriberCount).toBeNull();
     });
   });
+
+  describe('prices (OHLCV)', () => {
+    it('saves and retrieves full OHLCV price', async () => {
+      const price = {
+        ticker: 'AAPL',
+        date: '2024-12-15',
+        open: 150.00,
+        high: 152.50,
+        low: 149.50,
+        close: 151.25,
+        volume: 50000000,
+        adjOpen: 150.00,
+        adjHigh: 152.50,
+        adjLow: 149.50,
+        adjClose: 151.25,
+        adjVolume: 50000000,
+        divCash: 0.24,
+        splitFactor: 1,
+        fetchedAt: '2024-12-15T22:00:00.000Z',
+      };
+
+      await activities.savePrices([price]);
+      const retrieved = await activities.getPrice('AAPL', '2024-12-15');
+
+      expect(retrieved).not.toBeNull();
+      expect(retrieved?.adjClose).toBe(151.25);
+      expect(retrieved?.volume).toBe(50000000);
+      expect(retrieved?.divCash).toBe(0.24);
+    });
+
+    it('upserts prices correctly (no duplicates)', async () => {
+      const price1 = {
+        ticker: 'AAPL',
+        date: '2024-12-15',
+        open: 150.00,
+        high: 152.50,
+        low: 149.50,
+        close: 151.25,
+        volume: 50000000,
+        adjOpen: 150.00,
+        adjHigh: 152.50,
+        adjLow: 149.50,
+        adjClose: 151.25,
+        adjVolume: 50000000,
+        divCash: 0,
+        splitFactor: 1,
+        fetchedAt: '2024-12-15T22:00:00.000Z',
+      };
+
+      const price2 = { ...price1, close: 152.00, adjClose: 152.00 };
+
+      await activities.savePrices([price1]);
+      await activities.savePrices([price2]);
+
+      const count = db.prepare('SELECT COUNT(*) as cnt FROM prices WHERE ticker = ?').get('AAPL') as { cnt: number };
+      expect(count.cnt).toBe(1);
+
+      const retrieved = await activities.getPrice('AAPL', '2024-12-15');
+      expect(retrieved?.adjClose).toBe(152.00); // Updated value
+    });
+  });
 });

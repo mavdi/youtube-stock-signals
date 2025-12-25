@@ -76,6 +76,24 @@ interface ChannelFeaturesRow {
   unique_tickers_30d: number;
 }
 
+interface PriceRow {
+  ticker: string;
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  adj_open: number;
+  adj_high: number;
+  adj_low: number;
+  adj_close: number;
+  adj_volume: number;
+  div_cash: number;
+  split_factor: number;
+  fetched_at: string;
+}
+
 // Helper functions to convert between camelCase and snake_case
 function channelRowToChannel(row: ChannelRow): Channel {
   return {
@@ -147,6 +165,26 @@ function channelFeaturesRowToChannelFeatures(
     sentimentRatio7d: row.sentiment_ratio_7d,
     uniqueTickers7d: row.unique_tickers_7d,
     uniqueTickers30d: row.unique_tickers_30d,
+  };
+}
+
+function priceRowToPrice(row: PriceRow): Price {
+  return {
+    ticker: row.ticker,
+    date: row.date,
+    open: row.open,
+    high: row.high,
+    low: row.low,
+    close: row.close,
+    volume: row.volume,
+    adjOpen: row.adj_open,
+    adjHigh: row.adj_high,
+    adjLow: row.adj_low,
+    adjClose: row.adj_close,
+    adjVolume: row.adj_volume,
+    divCash: row.div_cash,
+    splitFactor: row.split_factor,
+    fetchedAt: row.fetched_at,
   };
 }
 
@@ -300,16 +338,30 @@ export function createDbActivities(db: Database.Database): DbActivities {
     SELECT published_at FROM videos WHERE id = ?
   `);
 
-  // Prepared statements for prices
+  // Prepared statements for prices (OHLCV)
   const savePriceStmt = db.prepare(`
-    INSERT INTO prices (ticker, date, close)
-    VALUES (@ticker, @date, @close)
+    INSERT INTO prices (
+      ticker, date, open, high, low, close, volume,
+      adj_open, adj_high, adj_low, adj_close, adj_volume,
+      div_cash, split_factor, fetched_at
+    )
+    VALUES (
+      @ticker, @date, @open, @high, @low, @close, @volume,
+      @adjOpen, @adjHigh, @adjLow, @adjClose, @adjVolume,
+      @divCash, @splitFactor, @fetchedAt
+    )
     ON CONFLICT(ticker, date) DO UPDATE SET
-      close = @close
+      open = @open, high = @high, low = @low, close = @close, volume = @volume,
+      adj_open = @adjOpen, adj_high = @adjHigh, adj_low = @adjLow,
+      adj_close = @adjClose, adj_volume = @adjVolume,
+      div_cash = @divCash, split_factor = @splitFactor, fetched_at = @fetchedAt
   `);
 
   const getPriceStmt = db.prepare<[string, string]>(`
-    SELECT ticker, date, close FROM prices
+    SELECT ticker, date, open, high, low, close, volume,
+           adj_open, adj_high, adj_low, adj_close, adj_volume,
+           div_cash, split_factor, fetched_at
+    FROM prices
     WHERE ticker = ? AND date = ?
   `);
 
@@ -562,8 +614,8 @@ export function createDbActivities(db: Database.Database): DbActivities {
     },
 
     async getPrice(ticker: string, date: string): Promise<Price | null> {
-      const row = getPriceStmt.get(ticker, date) as Price | undefined;
-      return row || null;
+      const row = getPriceStmt.get(ticker, date) as PriceRow | undefined;
+      return row ? priceRowToPrice(row) : null;
     },
 
     // Outcome operations
