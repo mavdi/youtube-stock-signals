@@ -24,6 +24,15 @@ function validateYouTubeId(id: string, type: 'channel' | 'video'): void {
 }
 
 /**
+ * Channel metadata interface
+ */
+export interface ChannelMetadata {
+  subscriberCount: number | null;
+  videoCount: number | null;
+  description: string | null;
+}
+
+/**
  * Converts yt-dlp upload_date format (YYYYMMDD) to ISO 8601
  * Returns current date if upload_date is not available (common with --flat-playlist)
  */
@@ -242,6 +251,35 @@ export async function getVideoTranscript(videoId: string): Promise<{
       videoId,
       text: null,
     };
+  }
+}
+
+/**
+ * Fetch channel metadata using yt-dlp.
+ * Returns subscriber count, video count, and description for a YouTube channel.
+ */
+export async function fetchChannelMetadata(channelId: string): Promise<ChannelMetadata> {
+  validateYouTubeId(channelId, 'channel');
+
+  try {
+    // Get subscriber count and description from channel metadata
+    const metadataCmd = `yt-dlp -j --flat-playlist --playlist-items 1:1 --no-warnings "https://www.youtube.com/channel/${channelId}"`;
+    const { stdout: metadataJson } = await execAsync(metadataCmd, { maxBuffer: 10 * 1024 * 1024 });
+
+    const metadata = JSON.parse(metadataJson.trim());
+    const subscriberCount = metadata.channel_follower_count ?? null;
+    const description = metadata.description ?? null;
+
+    // Get video count by fetching all video IDs
+    const videoCountCmd = `yt-dlp --flat-playlist --print id --no-warnings "https://www.youtube.com/channel/${channelId}/videos"`;
+    const { stdout: videoIds } = await execAsync(videoCountCmd, { maxBuffer: 10 * 1024 * 1024 });
+
+    const videoCount = videoIds.trim().split('\n').filter(Boolean).length;
+
+    return { subscriberCount, videoCount, description };
+  } catch (error) {
+    // Return null values for unavailable/private channels
+    return { subscriberCount: null, videoCount: null, description: null };
   }
 }
 

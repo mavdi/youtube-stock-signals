@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { listChannelVideos, getVideoTranscript, listChannelVideosInRange } from '../../activities/youtube.js';
+import { listChannelVideos, getVideoTranscript, listChannelVideosInRange, fetchChannelMetadata } from '../../activities/youtube.js';
 import { exec } from 'child_process';
 
 vi.mock('child_process', () => ({
@@ -205,6 +205,95 @@ describe('youtube activities', () => {
       await expect(
         getVideoTranscript('dQw4w9WgXcQ')
       ).resolves.toBeDefined();
+    });
+  });
+
+  describe('fetchChannelMetadata', () => {
+    it('should return subscriber count, video count, and description', async () => {
+      const mockMetadata = JSON.stringify({
+        channel_follower_count: 125000,
+        description: 'Test channel description',
+      });
+
+      const mockVideoIds = 'video1\nvideo2\nvideo3\nvideo4\nvideo5\n';
+
+      let callCount = 0;
+      mockExec.mockImplementation((cmd, opts, callback) => {
+        if (typeof opts === 'function') {
+          callback = opts;
+        }
+        callCount++;
+
+        // First call: fetch metadata
+        if (callCount === 1) {
+          (callback as Function)(null, { stdout: mockMetadata, stderr: '' });
+        }
+        // Second call: fetch video count
+        else {
+          (callback as Function)(null, { stdout: mockVideoIds, stderr: '' });
+        }
+        return {} as any;
+      });
+
+      const result = await fetchChannelMetadata('UC123');
+
+      expect(result).toHaveProperty('subscriberCount');
+      expect(result).toHaveProperty('videoCount');
+      expect(result).toHaveProperty('description');
+      expect(result.subscriberCount).toBe(125000);
+      expect(result.videoCount).toBe(5);
+      expect(result.description).toBe('Test channel description');
+    });
+
+    it('should return null values for private/unavailable channel', async () => {
+      mockExec.mockImplementation((cmd, opts, callback) => {
+        if (typeof opts === 'function') {
+          callback = opts;
+        }
+        (callback as Function)(new Error('Channel not found'), { stdout: '', stderr: 'ERROR: Channel not found' });
+        return {} as any;
+      });
+
+      const result = await fetchChannelMetadata('UC_invalid_channel_id');
+
+      expect(result.subscriberCount).toBeNull();
+      expect(result.videoCount).toBeNull();
+      expect(result.description).toBeNull();
+    });
+
+    it('should handle missing metadata fields gracefully', async () => {
+      const mockMetadata = JSON.stringify({
+        // No channel_follower_count or description
+      });
+
+      const mockVideoIds = '';
+
+      let callCount = 0;
+      mockExec.mockImplementation((cmd, opts, callback) => {
+        if (typeof opts === 'function') {
+          callback = opts;
+        }
+        callCount++;
+
+        if (callCount === 1) {
+          (callback as Function)(null, { stdout: mockMetadata, stderr: '' });
+        } else {
+          (callback as Function)(null, { stdout: mockVideoIds, stderr: '' });
+        }
+        return {} as any;
+      });
+
+      const result = await fetchChannelMetadata('UC123');
+
+      expect(result.subscriberCount).toBeNull();
+      expect(result.videoCount).toBe(0);
+      expect(result.description).toBeNull();
+    });
+
+    it('should reject invalid channel ID', async () => {
+      await expect(
+        fetchChannelMetadata('UC123; rm -rf /')
+      ).rejects.toThrow('Invalid YouTube channel ID');
     });
   });
 });
