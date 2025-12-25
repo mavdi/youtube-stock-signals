@@ -326,6 +326,30 @@ describe('database setup', () => {
     });
   });
 
+  describe('prices table (OHLCV)', () => {
+    it('has all OHLCV columns', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(prices)`).all() as { name: string }[];
+      const columnNames = columns.map(c => c.name);
+
+      expect(columnNames).toContain('ticker');
+      expect(columnNames).toContain('date');
+      expect(columnNames).toContain('open');
+      expect(columnNames).toContain('high');
+      expect(columnNames).toContain('low');
+      expect(columnNames).toContain('close');
+      expect(columnNames).toContain('volume');
+      expect(columnNames).toContain('adj_open');
+      expect(columnNames).toContain('adj_high');
+      expect(columnNames).toContain('adj_low');
+      expect(columnNames).toContain('adj_close');
+      expect(columnNames).toContain('adj_volume');
+      expect(columnNames).toContain('div_cash');
+      expect(columnNames).toContain('split_factor');
+      expect(columnNames).toContain('fetched_at');
+    });
+  });
+
   describe('channels table metadata', () => {
     it('should have subscriber_count column', () => {
       db = createDatabase(TEST_DB_PATH);

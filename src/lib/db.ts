@@ -35,11 +35,23 @@ const SCHEMA = `
     FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
   );
 
-  -- Daily price data for tickers we care about
+  -- Daily price data for tickers we care about (Full OHLCV)
   CREATE TABLE IF NOT EXISTS prices (
     ticker TEXT NOT NULL,
     date TEXT NOT NULL,
+    open REAL NOT NULL,
+    high REAL NOT NULL,
+    low REAL NOT NULL,
     close REAL NOT NULL,
+    volume INTEGER NOT NULL,
+    adj_open REAL NOT NULL,
+    adj_high REAL NOT NULL,
+    adj_low REAL NOT NULL,
+    adj_close REAL NOT NULL,
+    adj_volume INTEGER NOT NULL,
+    div_cash REAL DEFAULT 0,
+    split_factor REAL DEFAULT 1,
+    fetched_at TEXT NOT NULL,
     PRIMARY KEY (ticker, date)
   );
 
@@ -157,6 +169,37 @@ export function createDatabase(path: string): Database.Database {
   }
   if (!channelColumnNames.includes('metadata_updated_at')) {
     db.exec(`ALTER TABLE channels ADD COLUMN metadata_updated_at TEXT`);
+  }
+
+  // Migration: Upgrade prices table to OHLCV if needed
+  const priceColumns = db.prepare(`PRAGMA table_info(prices)`).all();
+  const priceColumnNames = priceColumns.map((c: any) => c.name);
+
+  if (!priceColumnNames.includes('adj_close')) {
+    // Old schema detected - drop and recreate (experimental data acceptable to lose)
+    db.exec(`DROP TABLE IF EXISTS prices`);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS prices (
+        ticker TEXT NOT NULL,
+        date TEXT NOT NULL,
+        open REAL NOT NULL,
+        high REAL NOT NULL,
+        low REAL NOT NULL,
+        close REAL NOT NULL,
+        volume INTEGER NOT NULL,
+        adj_open REAL NOT NULL,
+        adj_high REAL NOT NULL,
+        adj_low REAL NOT NULL,
+        adj_close REAL NOT NULL,
+        adj_volume INTEGER NOT NULL,
+        div_cash REAL DEFAULT 0,
+        split_factor REAL DEFAULT 1,
+        fetched_at TEXT NOT NULL,
+        PRIMARY KEY (ticker, date)
+      )
+    `);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_prices_date ON prices(date)`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_prices_ticker ON prices(ticker)`);
   }
 
   return db;
