@@ -8,3 +8,4 @@ export { backfillWorkflow, type BackfillInput, type BackfillResult } from './bac
 export { backfillAllWorkflow, type BackfillAllInput, type BackfillAllResult } from './backfillAll.js';
 export { refreshValidTickersWorkflow, type RefreshValidTickersResult } from './refreshValidTickers.js';
 export { refreshChannelMetadataWorkflow, type RefreshChannelMetadataResult } from './refreshChannelMetadata.js';
+export { backfillPricesWorkflow, type BackfillReport } from './backfillPrices.js';
