@@ -2,3 +2,5 @@ export { listChannelVideos, listChannelVideosInRange, getVideoTranscript, loadCh
 export { createDbActivities, type DbActivities } from './db.js';
 export { extractMentionsFromTranscript } from './ollama.js';
 export { fetchDailyPrices, fetchPriceRange } from './tiingo.js';
+export { upsertValidTickers, lookupValidTicker, logUnknownTicker, getUnknownTickers, normalizeTicker } from './tickers.js';
+export { parseTiingoTickersCsv, fetchTiingoSupportedTickers } from './tiingo-tickers.js';

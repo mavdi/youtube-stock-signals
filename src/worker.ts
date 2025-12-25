@@ -10,6 +10,17 @@ import {
 import { createDbActivities } from './activities/db.js';
 import { extractMentionsFromTranscript } from './activities/ollama.js';
 import { fetchDailyPrices, fetchPriceRange } from './activities/tiingo.js';
+import {
+  upsertValidTickers,
+  lookupValidTicker,
+  logUnknownTicker,
+  getUnknownTickers,
+  normalizeTicker,
+} from './activities/tickers.js';
+import {
+  parseTiingoTickersCsv,
+  fetchTiingoSupportedTickers,
+} from './activities/tiingo-tickers.js';
 
 /**
  * Validates that all required environment variables are set
@@ -63,6 +74,15 @@ async function run() {
       // Tiingo activities
       fetchDailyPrices,
       fetchPriceRange,
+      // Ticker activities
+      upsertValidTickers,
+      lookupValidTicker,
+      logUnknownTicker,
+      getUnknownTickers,
+      normalizeTicker,
+      // Tiingo ticker activities
+      parseTiingoTickersCsv,
+      fetchTiingoSupportedTickers,
     },
   });
 
