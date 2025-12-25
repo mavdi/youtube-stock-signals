@@ -204,4 +204,29 @@ describe('database setup', () => {
       .get('test-channel');
     expect(featuresAfter).toBeUndefined();
   });
+
+  describe('valid_tickers table', () => {
+    it('should create valid_tickers table on initialization', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const result = db.prepare(`
+        SELECT name FROM sqlite_master
+        WHERE type='table' AND name='valid_tickers'
+      `).get();
+      expect(result).toBeDefined();
+      expect((result as { name: string }).name).toBe('valid_tickers');
+    });
+
+    it('should have correct columns', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(valid_tickers)`).all();
+      const columnNames = columns.map((c: any) => c.name);
+      expect(columnNames).toContain('ticker');
+      expect(columnNames).toContain('name');
+      expect(columnNames).toContain('exchange');
+      expect(columnNames).toContain('asset_type');
+      expect(columnNames).toContain('start_date');
+      expect(columnNames).toContain('end_date');
+      expect(columnNames).toContain('fetched_at');
+    });
+  });
 });

@@ -72,6 +72,17 @@ const SCHEMA = `
     FOREIGN KEY (channel_id) REFERENCES channels(id) ON DELETE CASCADE
   );
 
+  -- Valid tickers from Polygon API
+  CREATE TABLE IF NOT EXISTS valid_tickers (
+    ticker TEXT PRIMARY KEY,
+    name TEXT,
+    exchange TEXT,
+    asset_type TEXT,
+    start_date TEXT,
+    end_date TEXT,
+    fetched_at TEXT NOT NULL
+  );
+
   -- Indexes for common queries
   CREATE INDEX IF NOT EXISTS idx_videos_channel ON videos(channel_id);
   CREATE INDEX IF NOT EXISTS idx_videos_published ON videos(published_at);
@@ -79,6 +90,8 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_mentions_ticker ON mentions(ticker);
   CREATE INDEX IF NOT EXISTS idx_prices_date ON prices(date);
   CREATE INDEX IF NOT EXISTS idx_channel_features_date ON channel_features(date);
+  CREATE INDEX IF NOT EXISTS idx_valid_tickers_exchange ON valid_tickers(exchange);
+  CREATE INDEX IF NOT EXISTS idx_valid_tickers_asset_type ON valid_tickers(asset_type);
 `;
 
 export function createDatabase(path: string): Database.Database {
