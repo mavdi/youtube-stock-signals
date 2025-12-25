@@ -19,6 +19,10 @@ interface ChannelRow {
   id: string;
   name: string;
   added_at: string;
+  subscriber_count: number | null;
+  video_count: number | null;
+  description: string | null;
+  metadata_updated_at: string | null;
 }
 
 interface VideoRow {
@@ -78,6 +82,10 @@ function channelRowToChannel(row: ChannelRow): Channel {
     id: row.id,
     name: row.name,
     addedAt: row.added_at,
+    subscriberCount: row.subscriber_count,
+    videoCount: row.video_count,
+    description: row.description,
+    metadataUpdatedAt: row.metadata_updated_at,
   };
 }
 
@@ -142,11 +150,18 @@ function channelFeaturesRowToChannelFeatures(
   };
 }
 
+export interface ChannelMetadataInput {
+  subscriberCount: number | null;
+  videoCount: number | null;
+  description: string | null;
+}
+
 export interface DbActivities {
   // Channel operations
   upsertChannel(channel: Channel): Promise<void>;
   getChannel(id: string): Promise<Channel | null>;
   getAllChannels(): Promise<Channel[]>;
+  updateChannelMetadata(channelId: string, metadata: ChannelMetadataInput): Promise<void>;
 
   // Video operations
   saveVideo(video: Video): Promise<void>;
@@ -199,11 +214,20 @@ export function createDbActivities(db: Database.Database): DbActivities {
   `);
 
   const getChannelStmt = db.prepare<[string]>(`
-    SELECT id, name, added_at FROM channels WHERE id = ?
+    SELECT id, name, added_at, subscriber_count, video_count, description, metadata_updated_at FROM channels WHERE id = ?
   `);
 
   const getAllChannelsStmt = db.prepare(`
-    SELECT id, name, added_at FROM channels
+    SELECT id, name, added_at, subscriber_count, video_count, description, metadata_updated_at FROM channels
+  `);
+
+  const updateChannelMetadataStmt = db.prepare<[number | null, number | null, string | null, string, string]>(`
+    UPDATE channels SET
+      subscriber_count = ?,
+      video_count = ?,
+      description = ?,
+      metadata_updated_at = ?
+    WHERE id = ?
   `);
 
   // Prepared statements for videos
@@ -399,6 +423,17 @@ export function createDbActivities(db: Database.Database): DbActivities {
     async getAllChannels(): Promise<Channel[]> {
       const rows = getAllChannelsStmt.all() as ChannelRow[];
       return rows.map(channelRowToChannel);
+    },
+
+    async updateChannelMetadata(channelId: string, metadata: ChannelMetadataInput): Promise<void> {
+      const now = new Date().toISOString();
+      updateChannelMetadataStmt.run(
+        metadata.subscriberCount,
+        metadata.videoCount,
+        metadata.description,
+        now,
+        channelId
+      );
     },
 
     // Video operations

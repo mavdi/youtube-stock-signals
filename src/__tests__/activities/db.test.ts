@@ -579,4 +579,35 @@ describe('database activities', () => {
       expect(mentions[0].timeframe).toBeNull();
     });
   });
+
+  describe('updateChannelMetadata', () => {
+    beforeEach(async () => {
+      await activities.upsertChannel({ id: 'UC123', name: 'Test Channel', addedAt: new Date().toISOString() });
+    });
+
+    it('should update channel metadata', async () => {
+      await activities.updateChannelMetadata('UC123', {
+        subscriberCount: 100000,
+        videoCount: 500,
+        description: 'A test channel',
+      });
+
+      const channel = await activities.getChannel('UC123');
+      expect(channel?.subscriberCount).toBe(100000);
+      expect(channel?.videoCount).toBe(500);
+      expect(channel?.description).toBe('A test channel');
+      expect(channel?.metadataUpdatedAt).toBeDefined();
+    });
+
+    it('should handle null values', async () => {
+      await activities.updateChannelMetadata('UC123', {
+        subscriberCount: null,
+        videoCount: null,
+        description: null,
+      });
+
+      const channel = await activities.getChannel('UC123');
+      expect(channel?.subscriberCount).toBeNull();
+    });
+  });
 });

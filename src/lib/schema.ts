@@ -5,6 +5,10 @@ export const channelSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   addedAt: z.string().datetime(),
+  subscriberCount: z.number().nullable().optional(),
+  videoCount: z.number().nullable().optional(),
+  description: z.string().nullable().optional(),
+  metadataUpdatedAt: z.string().datetime().nullable().optional(),
 });
 export type Channel = z.infer<typeof channelSchema>;
 
