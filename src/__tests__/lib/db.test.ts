@@ -228,5 +228,28 @@ describe('database setup', () => {
       expect(columnNames).toContain('end_date');
       expect(columnNames).toContain('fetched_at');
     });
+
+    it('should create indexes on exchange and asset_type', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const indexes = db.prepare(`
+        SELECT name FROM sqlite_master
+        WHERE type='index' AND tbl_name='valid_tickers'
+      `).all();
+      const indexNames = indexes.map((i: any) => i.name);
+      expect(indexNames).toContain('idx_valid_tickers_exchange');
+      expect(indexNames).toContain('idx_valid_tickers_asset_type');
+    });
+
+    it('should have correct column types and constraints', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(valid_tickers)`).all();
+
+      const tickerCol = columns.find((c: any) => c.name === 'ticker');
+      expect(tickerCol.type).toBe('TEXT');
+      expect(tickerCol.pk).toBe(1); // Primary key
+
+      const fetchedAtCol = columns.find((c: any) => c.name === 'fetched_at');
+      expect(fetchedAtCol.notnull).toBe(1); // NOT NULL constraint
+    });
   });
 });

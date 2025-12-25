@@ -72,7 +72,7 @@ const SCHEMA = `
     FOREIGN KEY (channel_id) REFERENCES channels(id) ON DELETE CASCADE
   );
 
-  -- Valid tickers from Polygon API
+  -- Valid tickers from Tiingo API
   CREATE TABLE IF NOT EXISTS valid_tickers (
     ticker TEXT PRIMARY KEY,
     name TEXT,
