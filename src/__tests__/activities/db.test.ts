@@ -519,4 +519,64 @@ describe('database activities', () => {
       expect(retrieved?.videos7d).toBe(5);
     });
   });
+
+  describe('saveMention with enhanced fields', () => {
+    it('should save mention with all new fields', async () => {
+      // First create a channel and video
+      await activities.upsertChannel({ id: 'UC123', name: 'Test Channel', addedAt: new Date().toISOString() });
+      await activities.saveVideo({
+        id: 'vid123',
+        channelId: 'UC123',
+        title: 'Test Video',
+        publishedAt: '2024-06-15T10:00:00Z',
+        transcript: null,
+        processedAt: null,
+      });
+
+      await activities.saveMention({
+        videoId: 'vid123',
+        ticker: 'AAPL',
+        sentiment: 'bullish',
+        confidence: 0.85,
+        reasoning: 'Strong outlook',
+        extractedAt: new Date().toISOString(),
+        mentionDate: '2024-06-15',
+        prediction: 'expects $200 by year end',
+        priceTarget: 200,
+        timeframe: 'by end of year',
+      });
+
+      const mentions = await activities.getMentionsByVideo('vid123');
+      expect(mentions[0].mentionDate).toBe('2024-06-15');
+      expect(mentions[0].prediction).toBe('expects $200 by year end');
+      expect(mentions[0].priceTarget).toBe(200);
+      expect(mentions[0].timeframe).toBe('by end of year');
+    });
+
+    it('should save mention with null optional fields', async () => {
+      await activities.upsertChannel({ id: 'UC123', name: 'Test Channel', addedAt: new Date().toISOString() });
+      await activities.saveVideo({
+        id: 'vid456',
+        channelId: 'UC123',
+        title: 'Test Video 2',
+        publishedAt: '2024-06-15T10:00:00Z',
+        transcript: null,
+        processedAt: null,
+      });
+
+      await activities.saveMention({
+        videoId: 'vid456',
+        ticker: 'MSFT',
+        sentiment: 'bearish',
+        confidence: 0.6,
+        extractedAt: new Date().toISOString(),
+        mentionDate: '2024-06-15',
+      });
+
+      const mentions = await activities.getMentionsByVideo('vid456');
+      expect(mentions[0].prediction).toBeNull();
+      expect(mentions[0].priceTarget).toBeNull();
+      expect(mentions[0].timeframe).toBeNull();
+    });
+  });
 });

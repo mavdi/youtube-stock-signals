@@ -28,6 +28,10 @@ export const mentionSchema = z.object({
   confidence: z.number().min(0).max(1),
   reasoning: z.string().nullable().optional(),
   extractedAt: z.string().datetime(),
+  mentionDate: z.string().optional(), // YYYY-MM-DD
+  prediction: z.string().nullable().optional(),
+  priceTarget: z.number().nullable().optional(),
+  timeframe: z.string().nullable().optional(),
 });
 export type Mention = z.infer<typeof mentionSchema>;
 

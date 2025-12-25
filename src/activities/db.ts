@@ -38,6 +38,10 @@ interface MentionRow {
   confidence: number;
   reasoning: string | null;
   extracted_at: string;
+  mention_date: string | null;
+  prediction: string | null;
+  price_target: number | null;
+  timeframe: string | null;
 }
 
 interface OutcomeRow {
@@ -97,6 +101,10 @@ function mentionRowToMention(row: MentionRow): Mention {
     confidence: row.confidence,
     reasoning: row.reasoning,
     extractedAt: row.extracted_at,
+    mentionDate: row.mention_date ?? undefined,
+    prediction: row.prediction,
+    priceTarget: row.price_target,
+    timeframe: row.timeframe,
   };
 }
 
@@ -148,8 +156,10 @@ export interface DbActivities {
   markVideoProcessed(videoId: string, processedAt: string): Promise<void>;
 
   // Mention operations
+  saveMention(mention: Omit<Mention, 'id'>): Promise<number>;
   saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<number[]>;
   getMentionsForVideo(videoId: string): Promise<Mention[]>;
+  getMentionsByVideo(videoId: string): Promise<Mention[]>;
   getUnscoredMentions(cutoffDate: string): Promise<Mention[]>;
   getRecentMentionTickers(days: number): Promise<string[]>;
   getUnscoredMentionsOlderThan(days: number): Promise<(Mention & { videoPublishedAt: string })[]>;
@@ -230,17 +240,17 @@ export function createDbActivities(db: Database.Database): DbActivities {
 
   // Prepared statements for mentions
   const saveMentionStmt = db.prepare(`
-    INSERT INTO mentions (video_id, ticker, sentiment, confidence, reasoning, extracted_at)
-    VALUES (@videoId, @ticker, @sentiment, @confidence, @reasoning, @extractedAt)
+    INSERT INTO mentions (video_id, ticker, sentiment, confidence, reasoning, extracted_at, mention_date, prediction, price_target, timeframe)
+    VALUES (@videoId, @ticker, @sentiment, @confidence, @reasoning, @extractedAt, @mentionDate, @prediction, @priceTarget, @timeframe)
   `);
 
   const getMentionsForVideoStmt = db.prepare<[string]>(`
-    SELECT id, video_id, ticker, sentiment, confidence, reasoning, extracted_at
+    SELECT id, video_id, ticker, sentiment, confidence, reasoning, extracted_at, mention_date, prediction, price_target, timeframe
     FROM mentions WHERE video_id = ?
   `);
 
   const getUnscoredMentionsStmt = db.prepare<[string]>(`
-    SELECT m.id, m.video_id, m.ticker, m.sentiment, m.confidence, m.reasoning, m.extracted_at
+    SELECT m.id, m.video_id, m.ticker, m.sentiment, m.confidence, m.reasoning, m.extracted_at, m.mention_date, m.prediction, m.price_target, m.timeframe
     FROM mentions m
     JOIN videos v ON m.video_id = v.id
     LEFT JOIN outcomes o ON m.id = o.mention_id
@@ -419,6 +429,26 @@ export function createDbActivities(db: Database.Database): DbActivities {
     },
 
     // Mention operations
+    async saveMention(mention: Omit<Mention, 'id'>): Promise<number> {
+      // Validate before insert
+      mentionSchema.omit({ id: true }).parse(mention);
+
+      const result = saveMentionStmt.run({
+        videoId: mention.videoId,
+        ticker: mention.ticker.toUpperCase(),
+        sentiment: mention.sentiment,
+        confidence: mention.confidence,
+        reasoning: mention.reasoning ?? null,
+        extractedAt: mention.extractedAt,
+        mentionDate: mention.mentionDate ?? null,
+        prediction: mention.prediction ?? null,
+        priceTarget: mention.priceTarget ?? null,
+        timeframe: mention.timeframe ?? null,
+      });
+
+      return result.lastInsertRowid as number;
+    },
+
     async saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<number[]> {
       const ids: number[] = [];
 
@@ -429,7 +459,18 @@ export function createDbActivities(db: Database.Database): DbActivities {
 
       const insertMany = db.transaction((items: Omit<Mention, 'id'>[]) => {
         for (const mention of items) {
-          const result = saveMentionStmt.run(mention);
+          const result = saveMentionStmt.run({
+            videoId: mention.videoId,
+            ticker: mention.ticker.toUpperCase(),
+            sentiment: mention.sentiment,
+            confidence: mention.confidence,
+            reasoning: mention.reasoning ?? null,
+            extractedAt: mention.extractedAt,
+            mentionDate: mention.mentionDate ?? null,
+            prediction: mention.prediction ?? null,
+            priceTarget: mention.priceTarget ?? null,
+            timeframe: mention.timeframe ?? null,
+          });
           ids.push(result.lastInsertRowid as number);
         }
       });
@@ -439,6 +480,11 @@ export function createDbActivities(db: Database.Database): DbActivities {
     },
 
     async getMentionsForVideo(videoId: string): Promise<Mention[]> {
+      const rows = getMentionsForVideoStmt.all(videoId) as MentionRow[];
+      return rows.map(mentionRowToMention);
+    },
+
+    async getMentionsByVideo(videoId: string): Promise<Mention[]> {
       const rows = getMentionsForVideoStmt.all(videoId) as MentionRow[];
       return rows.map(mentionRowToMention);
     },
