@@ -10,6 +10,15 @@ export interface MergeResult {
   conflicts: MergeConflict[];
 }
 
+export const MIN_CONFIDENCE = 0.3;
+
+/**
+ * Filter out mentions below the minimum confidence threshold.
+ */
+export function filterLowConfidence(mentions: ExtractedMention[]): ExtractedMention[] {
+  return mentions.filter(m => m.confidence >= MIN_CONFIDENCE);
+}
+
 /**
  * Merge extraction results from multiple chunks and deduplicate.
  *
