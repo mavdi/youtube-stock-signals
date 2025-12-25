@@ -39,11 +39,23 @@ export const mentionSchema = z.object({
 });
 export type Mention = z.infer<typeof mentionSchema>;
 
-// Price schema
+// Price schema - Full OHLCV
 export const priceSchema = z.object({
   ticker: z.string().min(1).toUpperCase(),
   date: z.string(), // YYYY-MM-DD
+  open: z.number(),
+  high: z.number(),
+  low: z.number(),
   close: z.number(),
+  volume: z.number().int(),
+  adjOpen: z.number(),
+  adjHigh: z.number(),
+  adjLow: z.number(),
+  adjClose: z.number(),
+  adjVolume: z.number().int(),
+  divCash: z.number().default(0),
+  splitFactor: z.number().default(1),
+  fetchedAt: z.string().datetime(),
 });
 export type Price = z.infer<typeof priceSchema>;
 

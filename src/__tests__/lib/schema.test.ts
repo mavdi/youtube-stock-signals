@@ -229,3 +229,61 @@ describe('extractionResultSchema', () => {
     expect(() => extractionResultSchema.parse(input)).toThrow();
   });
 });
+
+describe('priceSchema (OHLCV)', () => {
+  it('validates full OHLCV price record', () => {
+    const validPrice = {
+      ticker: 'aapl',
+      date: '2024-12-15',
+      open: 150.00,
+      high: 152.50,
+      low: 149.50,
+      close: 151.25,
+      volume: 50000000,
+      adjOpen: 150.00,
+      adjHigh: 152.50,
+      adjLow: 149.50,
+      adjClose: 151.25,
+      adjVolume: 50000000,
+      divCash: 0.24,
+      splitFactor: 1,
+      fetchedAt: '2024-12-15T22:00:00.000Z',
+    };
+
+    const result = priceSchema.parse(validPrice);
+    expect(result.ticker).toBe('AAPL'); // uppercase
+    expect(result.adjClose).toBe(151.25);
+  });
+
+  it('applies defaults for divCash and splitFactor', () => {
+    const minimalPrice = {
+      ticker: 'AAPL',
+      date: '2024-12-15',
+      open: 150.00,
+      high: 152.50,
+      low: 149.50,
+      close: 151.25,
+      volume: 50000000,
+      adjOpen: 150.00,
+      adjHigh: 152.50,
+      adjLow: 149.50,
+      adjClose: 151.25,
+      adjVolume: 50000000,
+      fetchedAt: '2024-12-15T22:00:00.000Z',
+    };
+
+    const result = priceSchema.parse(minimalPrice);
+    expect(result.divCash).toBe(0);
+    expect(result.splitFactor).toBe(1);
+  });
+
+  it('rejects price with missing required fields', () => {
+    const invalidPrice = {
+      ticker: 'AAPL',
+      date: '2024-12-15',
+      close: 151.25,
+    };
+
+    expect(() => priceSchema.parse(invalidPrice)).toThrow();
+  });
+});
