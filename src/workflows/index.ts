@@ -7,3 +7,4 @@ export { buildFeaturesWorkflow, type BuildFeaturesInput, type BuildFeaturesResul
 export { backfillWorkflow, type BackfillInput, type BackfillResult } from './backfill.js';
 export { backfillAllWorkflow, type BackfillAllInput, type BackfillAllResult } from './backfillAll.js';
 export { refreshValidTickersWorkflow, type RefreshValidTickersResult } from './refreshValidTickers.js';
+export { refreshChannelMetadataWorkflow, type RefreshChannelMetadataResult } from './refreshChannelMetadata.js';
