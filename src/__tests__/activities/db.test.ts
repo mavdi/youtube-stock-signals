@@ -663,6 +663,92 @@ describe('database activities', () => {
     });
   });
 
+  describe('getLatestPriceDate', () => {
+    it('returns most recent date for ticker', async () => {
+      const prices = ['2024-12-01', '2024-12-15', '2024-12-10'].map(date => ({
+        ticker: 'AAPL',
+        date,
+        open: 150,
+        high: 150,
+        low: 150,
+        close: 150,
+        volume: 1000000,
+        adjOpen: 150,
+        adjHigh: 150,
+        adjLow: 150,
+        adjClose: 150,
+        adjVolume: 1000000,
+        divCash: 0,
+        splitFactor: 1,
+        fetchedAt: '2024-12-15T22:00:00.000Z',
+      }));
+
+      await activities.savePrices(prices);
+      const latest = await activities.getLatestPriceDate('AAPL');
+
+      expect(latest).toBe('2024-12-15');
+    });
+
+    it('returns null for ticker with no prices', async () => {
+      const latest = await activities.getLatestPriceDate('UNKNOWN');
+      expect(latest).toBeNull();
+    });
+  });
+
+  describe('getDistinctMentionTickers', () => {
+    beforeEach(async () => {
+      // Create channel and video first
+      await activities.upsertChannel({
+        id: 'UC123',
+        name: 'Test Channel',
+        addedAt: new Date().toISOString(),
+      });
+      await activities.saveVideo({
+        id: 'vid1',
+        channelId: 'UC123',
+        title: 'Test Video',
+        publishedAt: '2024-12-15T00:00:00.000Z',
+        transcript: 'test',
+        processedAt: null,
+      });
+    });
+
+    it('returns unique tickers from mentions', async () => {
+      await activities.saveMention({
+        videoId: 'vid1',
+        ticker: 'AAPL',
+        sentiment: 'bullish',
+        confidence: 0.8,
+        extractedAt: new Date().toISOString(),
+      });
+      await activities.saveMention({
+        videoId: 'vid1',
+        ticker: 'NVDA',
+        sentiment: 'bullish',
+        confidence: 0.7,
+        extractedAt: new Date().toISOString(),
+      });
+      await activities.saveMention({
+        videoId: 'vid1',
+        ticker: 'AAPL', // Duplicate
+        sentiment: 'bearish',
+        confidence: 0.6,
+        extractedAt: new Date().toISOString(),
+      });
+
+      const tickers = await activities.getDistinctMentionTickers();
+
+      expect(tickers).toHaveLength(2);
+      expect(tickers).toContain('AAPL');
+      expect(tickers).toContain('NVDA');
+    });
+
+    it('returns empty array when no mentions', async () => {
+      const tickers = await activities.getDistinctMentionTickers();
+      expect(tickers).toHaveLength(0);
+    });
+  });
+
   describe('prices (OHLCV)', () => {
     it('saves and retrieves full OHLCV price', async () => {
       const price = {

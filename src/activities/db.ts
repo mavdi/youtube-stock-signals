@@ -223,6 +223,8 @@ export interface DbActivities {
   savePrices(prices: Price[]): Promise<void>;
   getPrice(ticker: string, date: string): Promise<Price | null>;
   getClosestPrice(ticker: string, date: string, lookbackDays?: number): Promise<Price | null>;
+  getLatestPriceDate(ticker: string): Promise<string | null>;
+  getDistinctMentionTickers(): Promise<string[]>;
 
   // Outcome operations
   saveOutcome(outcome: Outcome): Promise<void>;
@@ -376,6 +378,14 @@ export function createDbActivities(db: Database.Database): DbActivities {
       AND date >= date(?, '-' || ? || ' days')
     ORDER BY date DESC
     LIMIT 1
+  `);
+
+  const getLatestPriceDateStmt = db.prepare<[string]>(`
+    SELECT MAX(date) as latest FROM prices WHERE ticker = ?
+  `);
+
+  const getDistinctMentionTickersStmt = db.prepare(`
+    SELECT DISTINCT ticker FROM mentions
   `);
 
   // Prepared statements for outcomes
@@ -634,6 +644,16 @@ export function createDbActivities(db: Database.Database): DbActivities {
     async getClosestPrice(ticker: string, date: string, lookbackDays: number = 5): Promise<Price | null> {
       const row = getClosestPriceStmt.get(ticker, date, date, lookbackDays) as PriceRow | undefined;
       return row ? priceRowToPrice(row) : null;
+    },
+
+    async getLatestPriceDate(ticker: string): Promise<string | null> {
+      const row = getLatestPriceDateStmt.get(ticker) as { latest: string | null } | undefined;
+      return row?.latest ?? null;
+    },
+
+    async getDistinctMentionTickers(): Promise<string[]> {
+      const rows = getDistinctMentionTickersStmt.all() as { ticker: string }[];
+      return rows.map(r => r.ticker);
     },
 
     // Outcome operations
