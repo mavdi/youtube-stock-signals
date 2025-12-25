@@ -142,6 +142,23 @@ export function createDatabase(path: string): Database.Database {
   // Create index if not exists
   db.exec(`CREATE INDEX IF NOT EXISTS idx_mentions_date ON mentions(mention_date);`);
 
+  // Migration: Add new metadata columns to channels table if they don't exist
+  const channelColumns = db.prepare(`PRAGMA table_info(channels)`).all();
+  const channelColumnNames = channelColumns.map((c: any) => c.name);
+
+  if (!channelColumnNames.includes('subscriber_count')) {
+    db.exec(`ALTER TABLE channels ADD COLUMN subscriber_count INTEGER`);
+  }
+  if (!channelColumnNames.includes('video_count')) {
+    db.exec(`ALTER TABLE channels ADD COLUMN video_count INTEGER`);
+  }
+  if (!channelColumnNames.includes('description')) {
+    db.exec(`ALTER TABLE channels ADD COLUMN description TEXT`);
+  }
+  if (!channelColumnNames.includes('metadata_updated_at')) {
+    db.exec(`ALTER TABLE channels ADD COLUMN metadata_updated_at TEXT`);
+  }
+
   return db;
 }
 

@@ -325,4 +325,34 @@ describe('database setup', () => {
       expect(indexNames).toContain('idx_mentions_date');
     });
   });
+
+  describe('channels table metadata', () => {
+    it('should have subscriber_count column', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(channels)`).all();
+      const columnNames = columns.map((c: any) => c.name);
+      expect(columnNames).toContain('subscriber_count');
+    });
+
+    it('should have video_count column', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(channels)`).all();
+      const columnNames = columns.map((c: any) => c.name);
+      expect(columnNames).toContain('video_count');
+    });
+
+    it('should have description column', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(channels)`).all();
+      const columnNames = columns.map((c: any) => c.name);
+      expect(columnNames).toContain('description');
+    });
+
+    it('should have metadata_updated_at column', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(channels)`).all();
+      const columnNames = columns.map((c: any) => c.name);
+      expect(columnNames).toContain('metadata_updated_at');
+    });
+  });
 });
