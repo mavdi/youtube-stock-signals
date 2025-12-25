@@ -175,10 +175,10 @@ describe('ollama activities', () => {
 
       const result = await extractMentionsFromTranscript('video123', transcript);
 
-      expect(result).toHaveLength(3);
+      // TSLA with 0.0 confidence gets filtered out (below 0.3 threshold)
+      expect(result).toHaveLength(2);
       expect(result[0].confidence).toBe(1.0); // Clamped from 1.5
-      expect(result[1].confidence).toBe(0.0); // Clamped from -0.2
-      expect(result[2].confidence).toBe(0.5); // Unchanged
+      expect(result[1].confidence).toBe(0.5); // Unchanged
     });
 
     it('throws on network error', async () => {
@@ -212,6 +212,194 @@ describe('ollama activities', () => {
 
       expect(result).toHaveLength(0);
       expect(mockFetch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('extractMentionsFromTranscript with chunking', () => {
+    it('should chunk long transcripts and merge results', async () => {
+      // Create a very long transcript
+      const longPart = 'This is filler content about the market. '.repeat(300);
+      const transcript = `
+        AAPL is looking very bullish with strong earnings. ${longPart}
+        I'm also bearish on MSFT due to competition. ${longPart}
+        GOOGL has great potential for growth.
+      `;
+
+      // Mock the LLM to return different results for different chunks
+      // First chunk returns AAPL
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify([
+            {
+              ticker: 'AAPL',
+              sentiment: 'bullish',
+              confidence: 0.9,
+              reasoning: 'Strong earnings',
+            },
+          ]),
+        }),
+      } as Response);
+
+      // Second chunk returns MSFT
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify([
+            {
+              ticker: 'MSFT',
+              sentiment: 'bearish',
+              confidence: 0.8,
+              reasoning: 'Competition concerns',
+            },
+          ]),
+        }),
+      } as Response);
+
+      // Third chunk returns GOOGL
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify([
+            {
+              ticker: 'GOOGL',
+              sentiment: 'bullish',
+              confidence: 0.85,
+              reasoning: 'Growth potential',
+            },
+          ]),
+        }),
+      } as Response);
+
+      const result = await extractMentionsFromTranscript('video123', transcript);
+
+      // Should have extracted from multiple chunks and merged
+      expect(result.length).toBe(3);
+      expect(result.some(m => m.ticker === 'AAPL')).toBe(true);
+      expect(result.some(m => m.ticker === 'MSFT')).toBe(true);
+      expect(result.some(m => m.ticker === 'GOOGL')).toBe(true);
+    });
+
+    it('should dedupe same ticker across chunks', async () => {
+      // Transcript where AAPL appears in multiple chunks
+      const longPart = 'Market analysis content. '.repeat(400);
+      const transcript = `
+        AAPL is very bullish. ${longPart}
+        Still very bullish on AAPL stock.
+      `;
+
+      // First chunk returns AAPL with confidence 0.8
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify([
+            {
+              ticker: 'AAPL',
+              sentiment: 'bullish',
+              confidence: 0.8,
+              reasoning: 'First mention',
+            },
+          ]),
+        }),
+      } as Response);
+
+      // Second chunk also returns AAPL with confidence 0.9
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify([
+            {
+              ticker: 'AAPL',
+              sentiment: 'bullish',
+              confidence: 0.9,
+              reasoning: 'Second mention',
+            },
+          ]),
+        }),
+      } as Response);
+
+      const result = await extractMentionsFromTranscript('video123', transcript);
+
+      const aaplMentions = result.filter(m => m.ticker === 'AAPL');
+      expect(aaplMentions.length).toBe(1); // Deduped
+      // Should keep the higher confidence one
+      expect(aaplMentions[0].confidence).toBe(0.9);
+    });
+
+    it('should filter out low confidence mentions after merging', async () => {
+      const longPart = 'Market discussion. '.repeat(300);
+      const transcript = `
+        AAPL looks decent. ${longPart}
+        TSLA is uncertain.
+      `;
+
+      // First chunk returns AAPL with high confidence
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify([
+            {
+              ticker: 'AAPL',
+              sentiment: 'bullish',
+              confidence: 0.8,
+              reasoning: 'Good fundamentals',
+            },
+          ]),
+        }),
+      } as Response);
+
+      // Second chunk returns TSLA with low confidence (below 0.3 threshold)
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify([
+            {
+              ticker: 'TSLA',
+              sentiment: 'bullish',
+              confidence: 0.2,
+              reasoning: 'Very uncertain',
+            },
+          ]),
+        }),
+      } as Response);
+
+      const result = await extractMentionsFromTranscript('video123', transcript);
+
+      // Should only include AAPL, TSLA filtered due to low confidence
+      expect(result.length).toBe(1);
+      expect(result[0].ticker).toBe('AAPL');
+    });
+
+    it('should handle chunk extraction errors gracefully', async () => {
+      // Create exactly 2 chunks - first with AAPL, second with MSFT
+      const sentence = 'This is market analysis content with detailed discussion. ';
+      const chunk1 = 'AAPL is bullish. ' + sentence.repeat(200);
+      const chunk2 = sentence.repeat(200) + ' MSFT is bearish.';
+      const transcript = chunk1 + chunk2;
+
+      // First chunk fails with network error
+      mockFetch.mockRejectedValueOnce(new Error('Network timeout'));
+
+      // Second chunk succeeds
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          response: JSON.stringify([
+            {
+              ticker: 'MSFT',
+              sentiment: 'bearish',
+              confidence: 0.7,
+              reasoning: 'Weak outlook',
+            },
+          ]),
+        }),
+      } as Response);
+
+      const result = await extractMentionsFromTranscript('video123', transcript);
+
+      // Should still return results from successful chunks
+      expect(result.length).toBe(1);
+      expect(result[0].ticker).toBe('MSFT');
     });
   });
 });
