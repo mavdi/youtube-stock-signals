@@ -21,6 +21,7 @@ import {
   parseTiingoTickersCsv,
   fetchTiingoSupportedTickers,
 } from './activities/tiingo-tickers.js';
+import { createPriceActivities } from './activities/prices.js';
 
 /**
  * Validates that all required environment variables are set
@@ -49,6 +50,9 @@ async function run() {
 
   // Create database activities with the db instance
   const dbActivities = createDbActivities(db);
+
+  // Create price activities with the db instance
+  const priceActivities = createPriceActivities(dbActivities);
 
   // Create Temporal connection
   const connection = await NativeConnection.connect({
@@ -83,6 +87,8 @@ async function run() {
       // Tiingo ticker activities
       parseTiingoTickersCsv,
       fetchTiingoSupportedTickers,
+      // Price activities
+      ...priceActivities,
     },
   });
 

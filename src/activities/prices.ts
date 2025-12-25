@@ -8,12 +8,24 @@ export interface BackfillResult {
   endDate: string;
 }
 
+export interface PriceActivities {
+  backfillPricesForTicker(
+    ticker: string,
+    startDate: string,
+    endDate: string
+  ): Promise<BackfillResult>;
+}
+
 function addDays(date: string, days: number): string {
   const d = new Date(date);
   d.setDate(d.getDate() + days);
   return d.toISOString().split('T')[0];
 }
 
+/**
+ * Core backfill function that requires db parameter.
+ * Used for testing and direct calls.
+ */
 export async function backfillPricesForTicker(
   ticker: string,
   startDate: string,
@@ -44,5 +56,21 @@ export async function backfillPricesForTicker(
     fetched: prices.length,
     startDate: effectiveStart,
     endDate,
+  };
+}
+
+/**
+ * Creates price activities with db instance bound.
+ * Used by the Temporal worker.
+ */
+export function createPriceActivities(db: DbActivities): PriceActivities {
+  return {
+    async backfillPricesForTicker(
+      ticker: string,
+      startDate: string,
+      endDate: string
+    ): Promise<BackfillResult> {
+      return backfillPricesForTicker(ticker, startDate, endDate, db);
+    },
   };
 }
