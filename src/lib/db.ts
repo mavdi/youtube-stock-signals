@@ -116,3 +116,29 @@ export function createDatabase(path: string): Database.Database {
 export function closeDatabase(db: Database.Database): void {
   db.close();
 }
+
+// Singleton instance for simplified test usage
+let dbInstance: Database.Database | null = null;
+
+/**
+ * Initialize the database singleton (primarily for tests).
+ * @param path - Path to database file, or ':memory:' for in-memory database
+ */
+export function initDatabase(path: string): Database.Database {
+  if (dbInstance) {
+    dbInstance.close();
+  }
+  dbInstance = createDatabase(path);
+  return dbInstance;
+}
+
+/**
+ * Get the current database singleton instance.
+ * Throws if database hasn't been initialized.
+ */
+export function getDatabase(): Database.Database {
+  if (!dbInstance) {
+    throw new Error('Database not initialized. Call initDatabase() first.');
+  }
+  return dbInstance;
+}
