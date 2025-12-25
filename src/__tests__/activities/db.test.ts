@@ -611,6 +611,58 @@ describe('database activities', () => {
     });
   });
 
+  describe('getClosestPrice', () => {
+    beforeEach(async () => {
+      // Seed prices: Mon Dec 23, Tue Dec 24 (no Dec 25-26 Christmas)
+      const prices = [
+        { ticker: 'AAPL', date: '2024-12-23', close: 150 },
+        { ticker: 'AAPL', date: '2024-12-24', close: 151 },
+        { ticker: 'AAPL', date: '2024-12-27', close: 152 }, // Friday after Christmas
+      ].map(p => ({
+        ...p,
+        open: p.close,
+        high: p.close,
+        low: p.close,
+        volume: 1000000,
+        adjOpen: p.close,
+        adjHigh: p.close,
+        adjLow: p.close,
+        adjClose: p.close,
+        adjVolume: 1000000,
+        divCash: 0,
+        splitFactor: 1,
+        fetchedAt: '2024-12-27T22:00:00.000Z',
+      }));
+
+      await activities.savePrices(prices);
+    });
+
+    it('returns exact date when available', async () => {
+      const price = await activities.getClosestPrice('AAPL', '2024-12-24');
+      expect(price?.date).toBe('2024-12-24');
+    });
+
+    it('falls back to previous trading day for Christmas', async () => {
+      const price = await activities.getClosestPrice('AAPL', '2024-12-25');
+      expect(price?.date).toBe('2024-12-24');
+    });
+
+    it('falls back to Friday for Saturday request', async () => {
+      const price = await activities.getClosestPrice('AAPL', '2024-12-28');
+      expect(price?.date).toBe('2024-12-27');
+    });
+
+    it('returns null if no price within lookback window', async () => {
+      const price = await activities.getClosestPrice('AAPL', '2024-01-01', 3);
+      expect(price).toBeNull();
+    });
+
+    it('respects custom lookback days', async () => {
+      const price = await activities.getClosestPrice('AAPL', '2024-12-30', 2);
+      expect(price).toBeNull(); // Dec 27 is 3 days back
+    });
+  });
+
   describe('prices (OHLCV)', () => {
     it('saves and retrieves full OHLCV price', async () => {
       const price = {

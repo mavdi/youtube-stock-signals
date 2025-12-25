@@ -222,6 +222,7 @@ export interface DbActivities {
   savePrice(price: Price): Promise<void>;
   savePrices(prices: Price[]): Promise<void>;
   getPrice(ticker: string, date: string): Promise<Price | null>;
+  getClosestPrice(ticker: string, date: string, lookbackDays?: number): Promise<Price | null>;
 
   // Outcome operations
   saveOutcome(outcome: Outcome): Promise<void>;
@@ -363,6 +364,18 @@ export function createDbActivities(db: Database.Database): DbActivities {
            div_cash, split_factor, fetched_at
     FROM prices
     WHERE ticker = ? AND date = ?
+  `);
+
+  const getClosestPriceStmt = db.prepare<[string, string, string, number]>(`
+    SELECT ticker, date, open, high, low, close, volume,
+           adj_open, adj_high, adj_low, adj_close, adj_volume,
+           div_cash, split_factor, fetched_at
+    FROM prices
+    WHERE ticker = ?
+      AND date <= ?
+      AND date >= date(?, '-' || ? || ' days')
+    ORDER BY date DESC
+    LIMIT 1
   `);
 
   // Prepared statements for outcomes
@@ -615,6 +628,11 @@ export function createDbActivities(db: Database.Database): DbActivities {
 
     async getPrice(ticker: string, date: string): Promise<Price | null> {
       const row = getPriceStmt.get(ticker, date) as PriceRow | undefined;
+      return row ? priceRowToPrice(row) : null;
+    },
+
+    async getClosestPrice(ticker: string, date: string, lookbackDays: number = 5): Promise<Price | null> {
+      const row = getClosestPriceStmt.get(ticker, date, date, lookbackDays) as PriceRow | undefined;
       return row ? priceRowToPrice(row) : null;
     },
 
