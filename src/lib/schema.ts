@@ -78,6 +78,10 @@ export const extractionResultSchema = z.array(
     sentiment: z.enum(['bullish', 'bearish']),
     confidence: z.number().min(0).max(1),
     reasoning: z.string().optional(),
+    prediction: z.string().optional(),
+    priceTarget: z.number().optional(),
+    timeframe: z.string().optional(),
   })
 );
 export type ExtractionResult = z.infer<typeof extractionResultSchema>;
+export type ExtractedMention = ExtractionResult[number];

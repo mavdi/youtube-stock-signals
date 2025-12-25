@@ -6,6 +6,7 @@ import {
   priceSchema,
   outcomeSchema,
   channelFeaturesSchema,
+  extractionResultSchema,
   type Channel,
   type Video,
   type Mention,
@@ -177,5 +178,54 @@ describe('schema validation', () => {
       uniqueTickers30d: 25,
     };
     expect(() => channelFeaturesSchema.parse(features)).toThrow();
+  });
+});
+
+describe('extractionResultSchema', () => {
+  it('should validate complete extraction with all fields', () => {
+    const input = [{
+      ticker: 'AAPL',
+      sentiment: 'bullish',
+      confidence: 0.85,
+      reasoning: 'Strong earnings expected',
+      prediction: 'expects to reach $200 by end of year',
+      priceTarget: 200,
+      timeframe: 'by end of year',
+    }];
+
+    const result = extractionResultSchema.parse(input);
+    expect(result[0].prediction).toBe('expects to reach $200 by end of year');
+    expect(result[0].priceTarget).toBe(200);
+    expect(result[0].timeframe).toBe('by end of year');
+  });
+
+  it('should validate extraction without optional fields', () => {
+    const input = [{
+      ticker: 'AAPL',
+      sentiment: 'bullish',
+      confidence: 0.85,
+    }];
+
+    const result = extractionResultSchema.parse(input);
+    expect(result[0].prediction).toBeUndefined();
+    expect(result[0].priceTarget).toBeUndefined();
+    expect(result[0].timeframe).toBeUndefined();
+  });
+
+  it('should uppercase ticker', () => {
+    const input = [{ ticker: 'aapl', sentiment: 'bullish', confidence: 0.5 }];
+    const result = extractionResultSchema.parse(input);
+    expect(result[0].ticker).toBe('AAPL');
+  });
+
+  it('should reject invalid sentiment', () => {
+    const input = [{ ticker: 'AAPL', sentiment: 'neutral', confidence: 0.5 }];
+    expect(() => extractionResultSchema.parse(input)).toThrow();
+  });
+
+  it('should clamp confidence to valid range', () => {
+    const input = [{ ticker: 'AAPL', sentiment: 'bullish', confidence: 1.5 }];
+    // The schema should either clamp or reject values outside 0-1
+    expect(() => extractionResultSchema.parse(input)).toThrow();
   });
 });
