@@ -75,8 +75,8 @@ describe('TemporalService', () => {
       const service = new TemporalService();
       const edges = service.getWorkflowEdges();
 
-      expect(edges).toContainEqual({ source: 'scrapeChannels', target: 'scrapeChannel' });
-      expect(edges).toContainEqual({ source: 'scrapeChannel', target: 'extractVideo' });
+      expect(edges).toContainEqual({ source: 'scrapeChannelsWorkflow', target: 'scrapeChannelWorkflow' });
+      expect(edges).toContainEqual({ source: 'scrapeChannelWorkflow', target: 'extractVideoWorkflow' });
     });
   });
 });

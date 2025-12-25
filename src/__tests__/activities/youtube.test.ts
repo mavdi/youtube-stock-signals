@@ -1,12 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { listChannelVideos, getVideoTranscript, listChannelVideosInRange, fetchChannelMetadata } from '../../activities/youtube.js';
 import { exec } from 'child_process';
+import { readFile, readdir } from 'fs/promises';
 
 vi.mock('child_process', () => ({
   exec: vi.fn(),
 }));
 
+vi.mock('fs/promises', () => ({
+  readFile: vi.fn(),
+  readdir: vi.fn(),
+  unlink: vi.fn().mockResolvedValue(undefined),
+}));
+
 const mockExec = vi.mocked(exec);
+const mockReadFile = vi.mocked(readFile);
+const mockReaddir = vi.mocked(readdir);
 
 describe('youtube activities', () => {
   beforeEach(() => {
@@ -76,20 +85,32 @@ describe('youtube activities', () => {
 
   describe('getVideoTranscript', () => {
     it('returns transcript text from yt-dlp', async () => {
-      const transcriptOutput = 'This is the transcript text for the video.';
+      const vttContent = `WEBVTT
+Kind: captions
+Language: en
 
+00:00:00.000 --> 00:00:05.000
+This is the transcript text for the video.`;
+
+      // Mock exec to succeed (yt-dlp writes to file)
       mockExec.mockImplementation((cmd, opts, callback) => {
         if (typeof opts === 'function') {
           callback = opts;
         }
-        (callback as Function)(null, { stdout: transcriptOutput, stderr: '' });
+        (callback as Function)(null, { stdout: '', stderr: '' });
         return {} as any;
       });
+
+      // Mock readdir to find the subtitle file
+      mockReaddir.mockResolvedValue(['transcript_abc123_12345.en.vtt'] as any);
+
+      // Mock readFile to return VTT content
+      mockReadFile.mockResolvedValue(vttContent);
 
       const result = await getVideoTranscript('abc123');
 
       expect(result.videoId).toBe('abc123');
-      expect(result.text).toBe(transcriptOutput);
+      expect(result.text).toBe('This is the transcript text for the video.');
     });
 
     it('returns null text when no transcript available', async () => {
@@ -112,24 +133,27 @@ describe('youtube activities', () => {
   });
 
   describe('listChannelVideosInRange', () => {
-    it('includes date range parameters in command', async () => {
-      let capturedCommand = '';
+    it('filters videos by date range in code', async () => {
+      // Return videos with various dates - implementation filters in code
+      const ytDlpOutput = [
+        '{"id": "before", "title": "Before Range", "channel_id": "UC123", "upload_date": "20231215", "duration": 100}',
+        '{"id": "in_range", "title": "In Range", "channel_id": "UC123", "upload_date": "20240615", "duration": 100}',
+        '{"id": "after", "title": "After Range", "channel_id": "UC123", "upload_date": "20250115", "duration": 100}',
+      ].join('\n');
 
       mockExec.mockImplementation((cmd, opts, callback) => {
-        capturedCommand = cmd as string;
         if (typeof opts === 'function') {
           callback = opts;
         }
-        (callback as Function)(null, { stdout: '[]', stderr: '' });
+        (callback as Function)(null, { stdout: ytDlpOutput, stderr: '' });
         return {} as any;
       });
 
-      await listChannelVideosInRange('UC123', '2024-01-01', '2024-12-31', 100);
+      const videos = await listChannelVideosInRange('UC123', '2024-01-01', '2024-12-31', 100);
 
-      expect(capturedCommand).toContain('--dateafter');
-      expect(capturedCommand).toContain('--datebefore');
-      expect(capturedCommand).toContain('20240101');
-      expect(capturedCommand).toContain('20241231');
+      // Only the video within date range should be returned
+      expect(videos).toHaveLength(1);
+      expect(videos[0].id).toBe('in_range');
     });
 
     it('parses videos within date range', async () => {
