@@ -285,4 +285,44 @@ describe('database setup', () => {
       expect(indexNames).toContain('idx_unknown_tickers_resolved');
     });
   });
+
+  describe('mentions table enhancements', () => {
+    it('should have mention_date column', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(mentions)`).all();
+      const columnNames = columns.map((c: any) => c.name);
+      expect(columnNames).toContain('mention_date');
+    });
+
+    it('should have prediction column', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(mentions)`).all();
+      const columnNames = columns.map((c: any) => c.name);
+      expect(columnNames).toContain('prediction');
+    });
+
+    it('should have price_target column', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(mentions)`).all();
+      const columnNames = columns.map((c: any) => c.name);
+      expect(columnNames).toContain('price_target');
+    });
+
+    it('should have timeframe column', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(mentions)`).all();
+      const columnNames = columns.map((c: any) => c.name);
+      expect(columnNames).toContain('timeframe');
+    });
+
+    it('should have index on mention_date', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const indexes = db.prepare(`
+        SELECT name FROM sqlite_master
+        WHERE type='index' AND tbl_name='mentions'
+      `).all();
+      const indexNames = indexes.map((i: any) => i.name);
+      expect(indexNames).toContain('idx_mentions_date');
+    });
+  });
 });

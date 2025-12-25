@@ -28,6 +28,10 @@ const SCHEMA = `
     confidence REAL NOT NULL CHECK (confidence >= 0 AND confidence <= 1),
     reasoning TEXT,
     extracted_at TEXT NOT NULL,
+    mention_date TEXT,
+    prediction TEXT,
+    price_target REAL,
+    timeframe TEXT,
     FOREIGN KEY (video_id) REFERENCES videos(id) ON DELETE CASCADE
   );
 
@@ -97,6 +101,7 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_videos_published ON videos(published_at);
   CREATE INDEX IF NOT EXISTS idx_mentions_video ON mentions(video_id);
   CREATE INDEX IF NOT EXISTS idx_mentions_ticker ON mentions(ticker);
+  CREATE INDEX IF NOT EXISTS idx_mentions_date ON mentions(mention_date);
   CREATE INDEX IF NOT EXISTS idx_prices_date ON prices(date);
   CREATE INDEX IF NOT EXISTS idx_channel_features_date ON channel_features(date);
   CREATE INDEX IF NOT EXISTS idx_valid_tickers_exchange ON valid_tickers(exchange);
@@ -110,6 +115,33 @@ export function createDatabase(path: string): Database.Database {
   db.pragma('synchronous = FULL');  // Ensure writes are flushed before returning
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
+
+  // Migration: Add new columns to mentions table if they don't exist
+  const mentionColumns = db.prepare(`PRAGMA table_info(mentions)`).all();
+  const mentionColumnNames = mentionColumns.map((c: any) => c.name);
+
+  if (!mentionColumnNames.includes('mention_date')) {
+    db.exec(`ALTER TABLE mentions ADD COLUMN mention_date TEXT`);
+    // Backfill from videos table
+    db.exec(`
+      UPDATE mentions SET mention_date = (
+        SELECT date(published_at) FROM videos WHERE videos.id = mentions.video_id
+      )
+    `);
+  }
+  if (!mentionColumnNames.includes('prediction')) {
+    db.exec(`ALTER TABLE mentions ADD COLUMN prediction TEXT`);
+  }
+  if (!mentionColumnNames.includes('price_target')) {
+    db.exec(`ALTER TABLE mentions ADD COLUMN price_target REAL`);
+  }
+  if (!mentionColumnNames.includes('timeframe')) {
+    db.exec(`ALTER TABLE mentions ADD COLUMN timeframe TEXT`);
+  }
+
+  // Create index if not exists
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_mentions_date ON mentions(mention_date);`);
+
   return db;
 }
 
