@@ -72,3 +72,61 @@ export async function lookupValidTicker(ticker: string): Promise<ValidTickerInfo
 
   return result ?? null;
 }
+
+export interface UnknownTickerInfo {
+  ticker: string;
+  firstSeenAt: string;
+  occurrences: number;
+  resolved: number;
+  resolvedTo: string | null;
+}
+
+export interface GetUnknownTickersOptions {
+  pendingOnly?: boolean;
+  orderBy?: 'occurrences' | 'first_seen_at';
+  limit?: number;
+}
+
+/**
+ * Log an unknown ticker for later review.
+ * Increments occurrence count if already exists.
+ */
+export async function logUnknownTicker(ticker: string): Promise<void> {
+  const db = getDatabase();
+  const upper = ticker.toUpperCase();
+
+  db.prepare(`
+    INSERT INTO unknown_tickers (ticker, first_seen_at, occurrences)
+    VALUES (?, datetime('now'), 1)
+    ON CONFLICT(ticker) DO UPDATE SET occurrences = occurrences + 1
+  `).run(upper);
+}
+
+/**
+ * Get unknown tickers for review.
+ */
+export async function getUnknownTickers(
+  options: GetUnknownTickersOptions = {}
+): Promise<UnknownTickerInfo[]> {
+  const db = getDatabase();
+  const { pendingOnly = false, orderBy = 'occurrences', limit = 100 } = options;
+
+  let query = `
+    SELECT
+      ticker,
+      first_seen_at as firstSeenAt,
+      occurrences,
+      resolved,
+      resolved_to as resolvedTo
+    FROM unknown_tickers
+  `;
+
+  if (pendingOnly) {
+    query += ' WHERE resolved = 0';
+  }
+
+  query += ` ORDER BY ${orderBy === 'occurrences' ? 'occurrences DESC' : 'first_seen_at DESC'}`;
+  query += ` LIMIT ?`;
+
+  return db.prepare(query).all(limit) as UnknownTickerInfo[];
+}
