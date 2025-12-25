@@ -194,7 +194,7 @@ async function savePrices(prices: Price[]): Promise<void> {
 }
 
 // Get closest price (for weekends/holidays)
-const getClosestPriceStmt = db.prepare<[string, string, number]>(`
+const getClosestPriceStmt = db.prepare<[string, string, string, number]>(`
   SELECT * FROM prices
   WHERE ticker = ?
     AND date <= ?
@@ -370,9 +370,11 @@ Keep prices up-to-date for all tracked tickers plus baseline indices.
 // src/config/baseline-tickers.ts
 export const BASELINE_TICKERS = [
   'SPY',   // S&P 500 - market benchmark
-  'VXX',   // VIX futures ETN - volatility proxy
   'QQQ',   // Nasdaq 100 - tech-heavy index
 ];
+
+// Note: VXX removed - volatility calculation handled separately in E5.6
+// using SPY realized volatility, not VXX price tracking.
 
 // Easy to expand later:
 // 'XLK',  // Technology sector
@@ -432,24 +434,25 @@ async function dailyPriceSyncWorkflow(): Promise<DailySyncReport> {
 
 ### Schedule
 
-Temporal cron schedule:
+**Important:** This workflow is NOT scheduled independently. It is called by `dailyPipelineWorkflow` (see E3.8) which orchestrates the daily sequence:
 
 ```typescript
-// Run at 5pm ET (22:00 UTC) on weekdays
+// In dailyPipelineWorkflow (E3.8):
+async function dailyPipelineWorkflow(): Promise<void> {
+  await executeChild(dailyPriceSyncWorkflow);      // E2.4 - this workflow
+  await executeChild(dailyValidationWorkflow);      // E3.5
+  await executeChild(dailyAggregationsWorkflow);    // E4.3
+}
+
+// Single cron at 5pm ET (22:00 UTC) on weekdays
 const schedule = {
   spec: {
-    cronExpressions: ['0 22 * * 1-5']  // Mon-Fri at 22:00 UTC
+    cronExpressions: ['0 22 * * 1-5']
   }
 };
-
-// Or using intervals for simpler testing:
-const schedule = {
-  spec: {
-    intervals: [{ every: '24h' }]
-  },
-  startAt: getNextMarketClose()  // 5pm ET
-};
 ```
+
+**Rationale:** Chaining workflows guarantees ordering. Validation needs prices, aggregations need outcomes. Independent crons risk race conditions.
 
 ### Tests
 
@@ -706,25 +709,132 @@ async function fetchWithRetry(
 
 ---
 
+## E2.7: Delisted/Acquired Ticker Detection (Detection Only)
+
+### Problem
+
+Tickers can be delisted (bankruptcy, going private) or acquired (merger). Predictions on these tickers become impossible to validate normally, but they contain valuable signal.
+
+Without handling, these become permanent nulls and bias the training data.
+
+### Scope
+
+**E2.7 handles detection only.** Outcome resolution for delisted tickers is handled in E3.10, which has access to the new outcomes schema.
+
+### Detection
+
+Use Tiingo `valid_tickers` table which includes `end_date` for delisted tickers:
+
+```typescript
+interface DelistingInfo {
+  ticker: string;
+  endDate: string;
+  lastPrice: number;
+  delistingType: 'bankruptcy' | 'acquisition' | 'going_private' | 'unknown';
+  acquisitionPremium?: number;  // % above last trading price, if applicable
+}
+
+async function detectDelistedTickers(): Promise<DelistingInfo[]> {
+  const today = getTodayDate();
+
+  // Find tickers we've mentioned that are no longer active
+  const delisted = await db.all(`
+    SELECT DISTINCT
+      m.ticker,
+      v.end_date
+    FROM mentions m
+    LEFT JOIN valid_tickers v ON m.ticker = v.ticker
+    WHERE v.end_date IS NOT NULL
+      AND v.end_date < ?
+  `, [today]);
+
+  // Enrich with last price and delisting type
+  return Promise.all(delisted.map(enrichDelistingInfo));
+}
+
+async function enrichDelistingInfo(ticker: string): Promise<DelistingInfo> {
+  const tickerInfo = await db.get(`
+    SELECT ticker, end_date FROM valid_tickers WHERE ticker = ?
+  `, [ticker]);
+
+  // Get last traded price
+  const lastPrice = await db.get(`
+    SELECT close FROM prices
+    WHERE ticker = ?
+    ORDER BY date DESC LIMIT 1
+  `, [ticker]);
+
+  // Heuristic for delisting type
+  let delistingType: DelistingInfo['delistingType'] = 'unknown';
+
+  if (lastPrice.close < 1) {
+    delistingType = 'bankruptcy';  // Penny stock → likely bankruptcy
+  }
+
+  // TODO: Could query SEC EDGAR or news API for M&A announcements
+
+  return {
+    ticker,
+    endDate: tickerInfo.end_date,
+    lastPrice: lastPrice.close,
+    delistingType,
+  };
+}
+```
+
+### Weekly Detection Check
+
+Run weekly as part of Tiingo cache refresh:
+
+```typescript
+async function weeklyTickerMaintenanceWorkflow(): Promise<void> {
+  // Refresh valid_tickers from Tiingo
+  await refreshTiingoCache();
+
+  // Detect newly delisted tickers (detection only)
+  const delisted = await detectDelistedTickers();
+
+  // Log for awareness - resolution happens in E3.10
+  console.log(`Detected ${delisted.length} delisted tickers for resolution`);
+
+  return delisted;
+}
+```
+
+### Tests
+
+- Delisted ticker detected from valid_tickers.end_date
+- `enrichDelistingInfo` returns last price and delisting type
+- Detection doesn't throw on missing data
+- Weekly workflow returns list of delisted tickers
+
+### Outcome Resolution
+
+**Deferred to E3.10** - requires the new outcomes schema with multi-window support, excess return calculation, and status field.
+
+---
+
 ## Summary
 
 | Phase | Key Deliverables |
 |-------|------------------|
 | E2.1 | Full OHLCV schema, migration (drop/rebuild) |
-| E2.2 | `savePrices`, `getPrice`, `getClosestPrice`, `getLatestPriceDate` |
+| E2.2 | `savePrices`, `getPrice`, `getClosestPrice`, `getLatestPriceDate`, `getDistinctMentionTickers` |
 | E2.3 | `backfillPricesForTicker`, `backfillPricesWorkflow` |
-| E2.4 | `dailyPriceSyncWorkflow`, baseline tickers config, cron schedule |
+| E2.4 | `dailyPriceSyncWorkflow`, baseline tickers config `['SPY', 'QQQ']` (orchestrated by dailyPipelineWorkflow) |
 | E2.5 | `getPriceAt`, `getPricesAtWindows`, `getPricesWithBaseline`, `getValidatableWindows` |
 | E2.6 | Weekend/holiday handling, missing price handling, retry logic |
+| E2.7 | `detectDelistedTickers`, `enrichDelistingInfo` (detection only - resolution in E3.10) |
 
 ## Key Decisions
 
 - **Full OHLCV** stored, use `adjClose` for calculations
 - **Price backfill depth** matches video backfill depth
-- **Unified validation flow**: validate mature windows immediately, daily workflow catches rest
-- **Baseline tickers** configurable: SPY, VXX, QQQ as defaults
+- **Orchestrated daily workflow**: E2.4 called by `dailyPipelineWorkflow` (not independent cron) to guarantee ordering
+- **Baseline tickers**: `['SPY', 'QQQ']` - VXX removed, volatility handled via SPY realized vol in E5.6
 - **Missing price** = skip validation, retry later (not an error)
 - **Trading day detection** uses SPY data presence as source of truth
+- **Delisted ticker detection** in E2.7, outcome resolution deferred to E3.10 (requires new outcomes schema)
 
 ## Execution Order
 

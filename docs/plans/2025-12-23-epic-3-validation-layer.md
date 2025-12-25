@@ -30,19 +30,26 @@ CREATE TABLE IF NOT EXISTS outcomes (
   mention_id INTEGER NOT NULL,
   window_days INTEGER NOT NULL,  -- 7, 30, 90, 180
 
-  -- Prices
-  price_at_mention REAL NOT NULL,
-  price_at_window REAL NOT NULL,
-  spy_at_mention REAL NOT NULL,
-  spy_at_window REAL NOT NULL,
+  -- Prices (nullable for delisted/acquired tickers)
+  price_at_mention REAL,
+  price_at_window REAL,
+  spy_at_mention REAL,
+  spy_at_window REAL,
 
   -- Returns (as decimals, e.g., 0.05 = 5%)
-  ticker_return REAL NOT NULL,
-  spy_return REAL NOT NULL,
-  excess_return REAL NOT NULL,
+  ticker_return REAL,
+  spy_return REAL,
+  excess_return REAL,
 
   -- Hit determination
   hit INTEGER NOT NULL,  -- 1 = hit, 0 = miss
+
+  -- Outcome status for audit trail
+  status TEXT NOT NULL DEFAULT 'validated',
+  -- 'validated' = normal price-based validation
+  -- 'delisted' = ticker delisted, auto-resolved (see E2.7)
+  -- 'acquired' = ticker acquired, auto-resolved
+  -- 'missing_price' = could not validate due to missing data
 
   -- Metadata
   mention_date TEXT NOT NULL,
@@ -57,6 +64,10 @@ CREATE INDEX IF NOT EXISTS idx_outcomes_mention ON outcomes(mention_id);
 CREATE INDEX IF NOT EXISTS idx_outcomes_window ON outcomes(window_days);
 CREATE INDEX IF NOT EXISTS idx_outcomes_scored ON outcomes(scored_at);
 CREATE INDEX IF NOT EXISTS idx_outcomes_hit ON outcomes(hit);
+CREATE INDEX IF NOT EXISTS idx_outcomes_status ON outcomes(status);
+
+-- Track threshold used for audit (dynamic thresholds vary by window/volatility)
+ALTER TABLE outcomes ADD COLUMN threshold_used REAL;
 ```
 
 ### TypeScript Schema
@@ -65,21 +76,26 @@ CREATE INDEX IF NOT EXISTS idx_outcomes_hit ON outcomes(hit);
 export const VALIDATION_WINDOWS = [7, 30, 90, 180] as const;
 export type ValidationWindow = typeof VALIDATION_WINDOWS[number];
 
+export type OutcomeStatus = 'validated' | 'delisted' | 'acquired' | 'missing_price';
+
 export const outcomeSchema = z.object({
   id: z.number().optional(),
   mentionId: z.number(),
   windowDays: z.number(),
 
-  priceAtMention: z.number(),
-  priceAtWindow: z.number(),
-  spyAtMention: z.number(),
-  spyAtWindow: z.number(),
+  priceAtMention: z.number().nullable(),
+  priceAtWindow: z.number().nullable(),
+  spyAtMention: z.number().nullable(),
+  spyAtWindow: z.number().nullable(),
 
-  tickerReturn: z.number(),
-  spyReturn: z.number(),
-  excessReturn: z.number(),
+  tickerReturn: z.number().nullable(),
+  spyReturn: z.number().nullable(),
+  excessReturn: z.number().nullable(),
+
+  status: z.enum(['validated', 'delisted', 'acquired', 'missing_price']),
 
   hit: z.boolean(),
+  thresholdUsed: z.number(),  // Dynamic threshold that was applied
 
   mentionDate: z.string(),
   windowDate: z.string(),
@@ -111,10 +127,58 @@ function migrateOutcomesSchema(db: Database.Database): void {
 
 ## E3.2: Outcome Calculation
 
-### Constants
+### Dynamic Threshold
+
+**Why not a static 2% threshold?**
+
+1. **Volatility regime matters:** 2% excess in a 10% vol market is meaningful; in a 30% vol market it's noise.
+2. **Window length matters:** Expected drift scales with √time. Using 2% for both 7d and 180d windows is inconsistent.
+3. **Symmetric but returns aren't:** Stocks have positive drift (~7% annually). Bearish predictions fight the tide.
+
+### Threshold Calculation
 
 ```typescript
-export const HIT_THRESHOLD = 0.02; // 2% excess return required for hit
+// Constants calibrated from market data
+const ANNUALIZED_VOL_BASELINE = 0.15;  // ~15% long-term SPY vol
+const SIGNIFICANCE_MULTIPLIER = 0.5;   // Require half a standard deviation of alpha
+const MIN_THRESHOLD = 0.002;           // Floor at ~transaction cost
+
+/**
+ * Calculate dynamic hit threshold based on:
+ * 1. Current volatility regime (from SPY realized vol)
+ * 2. Holding period (longer = more expected drift)
+ *
+ * Intuition: A "hit" should be excess return that exceeds
+ * what you'd expect from random noise at this volatility level.
+ */
+export function calculateHitThreshold(
+  windowDays: number,
+  spyRealizedVol20d: number | null  // From E5.6, null uses baseline
+): number {
+  // Use baseline if vol unavailable
+  const vol = spyRealizedVol20d ?? ANNUALIZED_VOL_BASELINE;
+
+  // Expected move scales with sqrt(time)
+  // Daily vol = annual vol / sqrt(252)
+  const dailyVol = vol / Math.sqrt(252);
+  const windowVol = dailyVol * Math.sqrt(windowDays);
+
+  // Threshold = fraction of expected move
+  // 0.5 * windowVol means "beat half a standard deviation"
+  const threshold = SIGNIFICANCE_MULTIPLIER * windowVol;
+
+  // Floor at transaction cost estimate
+  return Math.max(threshold, MIN_THRESHOLD);
+}
+
+// Example thresholds at 15% annual vol:
+// 7-day:   0.5 * 0.15/√252 * √7   = 1.25%
+// 30-day:  0.5 * 0.15/√252 * √30  = 2.59%
+// 90-day:  0.5 * 0.15/√252 * √90  = 4.48%
+// 180-day: 0.5 * 0.15/√252 * √180 = 6.34%
+
+// In high vol (25% annual):
+// 30-day:  0.5 * 0.25/√252 * √30  = 4.31%
 ```
 
 ### Core Calculation
@@ -125,6 +189,7 @@ export interface OutcomeCalculation {
   spyReturn: number;
   excessReturn: number;
   hit: boolean;
+  thresholdUsed: number;
 }
 
 export function calculateOutcome(
@@ -132,7 +197,9 @@ export function calculateOutcome(
   priceAtMention: number,
   priceAtWindow: number,
   spyAtMention: number,
-  spyAtWindow: number
+  spyAtWindow: number,
+  windowDays: number,
+  spyRealizedVol20d: number | null
 ): OutcomeCalculation {
   // Guard against division by zero
   if (priceAtMention === 0 || spyAtMention === 0) {
@@ -141,6 +208,7 @@ export function calculateOutcome(
       spyReturn: 0,
       excessReturn: 0,
       hit: false,
+      thresholdUsed: 0,
     };
   }
 
@@ -148,16 +216,19 @@ export function calculateOutcome(
   const spyReturn = (spyAtWindow - spyAtMention) / spyAtMention;
   const excessReturn = tickerReturn - spyReturn;
 
+  // Dynamic threshold based on volatility and window
+  const threshold = calculateHitThreshold(windowDays, spyRealizedVol20d);
+
   let hit: boolean;
   if (sentiment === 'bullish') {
-    // Bullish hit = beat market by at least 2%
-    hit = excessReturn >= HIT_THRESHOLD;
+    // Bullish hit = beat market by threshold amount
+    hit = excessReturn >= threshold;
   } else {
-    // Bearish hit = underperform market by at least 2%
-    hit = excessReturn <= -HIT_THRESHOLD;
+    // Bearish hit = underperform market by threshold amount
+    hit = excessReturn <= -threshold;
   }
 
-  return { tickerReturn, spyReturn, excessReturn, hit };
+  return { tickerReturn, spyReturn, excessReturn, hit, thresholdUsed: threshold };
 }
 ```
 
@@ -217,26 +288,35 @@ Example 5: Bearish MISS
 
 | Sentiment | Hit Condition | Meaning |
 |-----------|---------------|---------|
-| Bullish | `excessReturn >= 0.02` | Beat market by 2%+ |
-| Bearish | `excessReturn <= -0.02` | Underperformed market by 2%+ |
+| Bullish | `excessReturn >= threshold` | Beat market by dynamic threshold |
+| Bearish | `excessReturn <= -threshold` | Underperformed market by dynamic threshold |
 
-### Edge Cases
+The threshold varies by window and volatility (see E3.2). At 15% annual vol:
+
+| Window | Threshold | Meaning |
+|--------|-----------|---------|
+| 7d | ~1.25% | Beat market by 1.25%+ |
+| 30d | ~2.59% | Beat market by 2.6%+ |
+| 90d | ~4.48% | Beat market by 4.5%+ |
+| 180d | ~6.34% | Beat market by 6.3%+ |
+
+### Edge Cases (at 30d window, 15% vol, threshold ≈ 2.6%)
 
 | Scenario | Result |
 |----------|--------|
-| Bullish, ticker +10%, SPY +9% | Miss (only +1% excess) |
-| Bullish, ticker +10%, SPY +5% | Hit (+5% excess) |
-| Bearish, ticker -1%, SPY +1% | Miss (only -2%, exactly at threshold) |
-| Bearish, ticker -5%, SPY +2% | Hit (-7% excess) |
+| Bullish, ticker +10%, SPY +9% | Miss (only +1% excess < 2.6%) |
+| Bullish, ticker +10%, SPY +5% | Hit (+5% excess >= 2.6%) |
+| Bullish, ticker +3%, SPY +0% | Hit (+3% excess >= 2.6%) |
+| Bearish, ticker -5%, SPY +2% | Hit (-7% excess <= -2.6%) |
 | Bullish, ticker -5%, SPY -3% | Miss (-2% excess, wrong direction) |
 
 ### Threshold Rationale
 
-2% threshold because:
-- Must generate meaningful alpha to be considered a "hit"
-- Filters out noise and random correlation
-- Accounts for transaction costs in real trading
-- Aligned with typical swing trade profit targets
+Dynamic threshold because:
+- **Volatility-aware:** In high-vol regimes, larger moves are noise; threshold scales up
+- **Window-scaled:** Longer holding periods have more expected drift; threshold scales with √time
+- **Statistically grounded:** Based on expected standard deviation of excess returns
+- **Floor at transaction cost:** Never below ~0.2% to cover round-trip costs
 
 ---
 
@@ -521,69 +601,58 @@ const schedule = {
 
 ---
 
-## E3.6: Backfill Validation
+## E3.6: Validation is Separate from Extraction
 
-### Purpose
+### Design Decision
 
-When historical videos are extracted, validate all mature windows immediately (no waiting for daily batch).
+**Extraction and validation are separate concerns.** The extraction workflow does NOT call validation inline.
 
-### Integration
+**Rationale:**
+1. **Separation of concerns** - Extraction is NLP (parse transcript). Validation is data joining (match prices). Different operations, different failure modes.
+2. **Batch efficiency** - Validation is more efficient in batch (single query for many mentions) than inline (N queries during extraction).
+3. **No wasted work** - During backfill, prices may not exist yet. Inline validation would skip everything, then Phase 3 redoes it all.
+4. **Idempotency** - Can re-run validation without re-running extraction.
+5. **Same code path** - Live and backfill use identical workflows, just different triggers.
 
-Hook into extraction workflow completion:
+### Extraction Workflow (Does NOT validate)
 
 ```typescript
 async function extractVideoWorkflow(
   videoId: string,
   transcript: string
 ): Promise<ExtractionResult> {
-  // ... existing extraction logic ...
-
   const mentions = await extractMentionsFromTranscript(videoId, transcript);
 
-  // Save mentions
+  // Save mentions with mention_date (from E1.2)
+  const video = await getVideo(videoId);
+  const mentionDate = normalizeToMarketDate(video.publishedAt);
+
   const mentionIds = await saveMentions(mentions.map(m => ({
     ...m,
     videoId,
+    mentionDate,  // Stored explicitly
     extractedAt: new Date().toISOString()
   })));
 
-  // Get video publish date
-  const video = await getVideo(videoId);
-  const mentionDate = video.publishedAt.split('T')[0];
-
-  // Validate immediately for any mature windows
-  for (let i = 0; i < mentions.length; i++) {
-    const mentionId = mentionIds[i];
-    const mention = mentions[i];
-
-    await validateMentionWorkflow(
-      mentionId,
-      mention.ticker,
-      mention.sentiment,
-      mentionDate
-    );
-  }
-
+  // NO validation here - that happens in dedicated workflows
   return { videoId, mentionsExtracted: mentions.length };
 }
 ```
 
-### Backfill Behavior
+### When Validation Happens
 
-| Video Age | Windows Validated Immediately |
-|-----------|------------------------------|
-| Today | None (daily workflow later) |
-| 10 days ago | 7d |
-| 40 days ago | 7d, 30d |
-| 100 days ago | 7d, 30d, 90d |
-| 1 year ago | 7d, 30d, 90d, 180d (all) |
+| Scenario | Validation Trigger |
+|----------|-------------------|
+| Live (daily) | `dailyPipelineWorkflow` → `dailyValidationWorkflow` (E3.5) |
+| Backfill | `fullBackfillWorkflow` Phase 3 → `backfillValidationWorkflow` (E8) |
+
+Both call the same core `validateMentionWorkflow` (E3.4).
 
 ### Tests
 
-- Video from 1 year ago: all 4 windows validated immediately
-- Video from 3 days ago: 0 windows validated, 4 pending
-- Video from 20 days ago: 7d validated, 3 pending
-- Missing price data: windows skipped, not error
+- Extraction workflow does NOT call validateMentionWorkflow
+- Mentions saved with mentionDate field
+- Validation runs separately in batch workflows
 
 ---
 
@@ -716,38 +785,523 @@ LIMIT 20;
 
 ---
 
+## E3.8: Daily Pipeline Orchestrator
+
+### Purpose
+
+Single workflow that orchestrates all daily operations in correct order, replacing independent cron schedules.
+
+### The Problem with Independent Crons
+
+Independent schedules risk race conditions:
+- Price sync at 5pm, validation at 6pm, aggregations at 7pm
+- If price sync takes 90 minutes, validation runs with stale data
+- No visibility into pipeline health
+
+### Solution: Single Orchestrator
+
+```typescript
+async function dailyPipelineWorkflow(): Promise<DailyPipelineReport> {
+  const report: DailyPipelineReport = {
+    date: getTodayDate(),
+    priceSync: null,
+    validation: null,
+    aggregations: null,
+    success: false,
+  };
+
+  try {
+    // Phase 1: Sync prices (E2.4)
+    report.priceSync = await executeChild(dailyPriceSyncWorkflow);
+
+    // Phase 2: Validate mentions with mature windows (E3.5)
+    report.validation = await executeChild(dailyValidationWorkflow);
+
+    // Phase 3: Rebuild aggregations (E4.3)
+    report.aggregations = await executeChild(dailyAggregationsWorkflow);
+
+    report.success = true;
+  } catch (error) {
+    report.error = error.message;
+  }
+
+  return report;
+}
+
+interface DailyPipelineReport {
+  date: string;
+  priceSync: DailySyncReport | null;
+  validation: ValidationReport | null;
+  aggregations: AggregationReport | null;
+  success: boolean;
+  error?: string;
+}
+```
+
+### Schedule
+
+Single cron at 5pm ET on weekdays:
+
+```typescript
+const schedule = {
+  spec: {
+    cronExpressions: ['0 22 * * 1-5']  // Mon-Fri at 22:00 UTC = 5pm ET
+  }
+};
+```
+
+### Benefits
+
+1. **Guaranteed ordering** - Validation waits for prices, aggregations wait for outcomes
+2. **Single failure point** - One workflow to monitor instead of three
+3. **Atomic pipeline** - Either full success or clear failure
+4. **Unified reporting** - Complete picture of daily processing
+
+### Tests
+
+- Pipeline runs E2.4 → E3.5 → E4.3 in sequence
+- Failure in E2.4 prevents E3.5 from running
+- Report captures all phase results
+- Single cron triggers entire pipeline
+
+---
+
+## E3.10: Delisted Ticker Outcome Resolution
+
+### Purpose
+
+Resolve outcomes for tickers that were delisted or acquired. Detection happens in E2.7; this section handles the actual outcome calculation using the new outcomes schema.
+
+### Why Price-Based (Not Sentiment-Based)
+
+The simple logic "bearish=hit, bullish=miss" has problems:
+
+| Scenario | Simple Logic | Price-Based Logic |
+|----------|--------------|-------------------|
+| Acquired at 40% premium | Bullish = miss ❌ | Bullish = hit ✓ |
+| Slow decline then delist | Bearish = hit | Bearish = hit (with actual return) |
+| Rally then crash to delist | Bullish = miss | Depends on timing/actual return |
+
+Price-based outcomes capture what actually happened, not what we assume from the final state.
+
+### Implementation
+
+```typescript
+async function resolveDelistedOutcomes(
+  ticker: string,
+  info: DelistingInfo  // From E2.7 detection
+): Promise<void> {
+  const mentions = await getMentionsForTicker(ticker);
+
+  for (const mention of mentions) {
+    // Get price at mention
+    const priceAtMention = await getPriceAt(ticker, mention.mentionDate);
+    if (!priceAtMention) continue;
+
+    for (const windowDays of VALIDATION_WINDOWS) {
+      const windowEnd = addDays(mention.mentionDate, windowDays);
+
+      if (windowEnd <= info.endDate) {
+        // Window completed before delisting - handled by regular validation
+        continue;
+      }
+
+      // Window extends past delisting - use delisting date as endpoint
+      const outcomeDate = info.endDate;
+
+      // Determine final price
+      let finalPrice: number;
+      if (info.delistingType === 'acquisition' && info.acquisitionPremium) {
+        // Use acquisition price
+        finalPrice = info.lastPrice * (1 + info.acquisitionPremium);
+      } else {
+        // Use last traded price
+        finalPrice = info.lastPrice;
+      }
+
+      // Calculate return to delisting
+      const tickerReturn = (finalPrice - priceAtMention.price) / priceAtMention.price;
+
+      // Get SPY return for same period
+      const spyAtMention = await getPriceAt('SPY', mention.mentionDate);
+      const spyAtEnd = await getPriceAt('SPY', outcomeDate);
+      if (!spyAtMention || !spyAtEnd) continue;
+
+      const spyReturn = (spyAtEnd.price - spyAtMention.price) / spyAtMention.price;
+      const excessReturn = tickerReturn - spyReturn;
+
+      // Use dynamic threshold
+      const threshold = calculateHitThreshold(windowDays, null);
+
+      const hit = mention.sentiment === 'bullish'
+        ? excessReturn >= threshold
+        : excessReturn <= -threshold;
+
+      await saveOutcome({
+        mentionId: mention.id,
+        windowDays,
+        priceAtMention: priceAtMention.price,
+        priceAtWindow: finalPrice,
+        spyAtMention: spyAtMention.price,
+        spyAtWindow: spyAtEnd.price,
+        tickerReturn,
+        spyReturn,
+        excessReturn,
+        hit,
+        status: info.delistingType === 'acquisition' ? 'acquired' : 'delisted',
+        mentionDate: mention.mentionDate,
+        windowDate: outcomeDate,  // Actual date used, not theoretical window end
+        thresholdUsed: threshold,
+      });
+    }
+  }
+}
+```
+
+### Integration with Weekly Workflow
+
+Called after E2.7 detection:
+
+```typescript
+async function weeklyTickerMaintenanceWorkflow(): Promise<void> {
+  // Refresh valid_tickers from Tiingo (E1)
+  await refreshTiingoCache();
+
+  // Detect newly delisted tickers (E2.7)
+  const delisted = await detectDelistedTickers();
+
+  // Resolve outcomes for delisted tickers (E3.10)
+  for (const ticker of delisted) {
+    await resolveDelistedOutcomes(ticker.ticker, ticker);
+  }
+}
+```
+
+### Tests
+
+- Delisted ticker outcomes use last traded price
+- Acquired ticker outcomes use acquisition premium if available
+- Outcome status set to 'delisted' or 'acquired'
+- Already-resolved outcomes not duplicated
+- Windows completed before delisting skipped (handled by regular validation)
+- Dynamic threshold applied correctly
+
+---
+
 ## Summary
 
 | Phase | Key Deliverables |
 |-------|------------------|
-| E3.1 | New `outcomes` table with window_days, excess return, SPY baseline |
-| E3.2 | `calculateOutcome()` function with excess return logic |
-| E3.3 | Hit definition: bullish >= 2% excess, bearish <= -2% excess |
+| E3.1 | New `outcomes` table with window_days, excess return, SPY baseline, status field |
+| E3.2 | `calculateOutcome()` function with dynamic threshold based on volatility |
+| E3.3 | Hit definition: bullish >= threshold excess, bearish <= -threshold excess |
 | E3.4 | `validateMentionWorkflow()` - validate mature windows for a mention |
 | E3.5 | `dailyValidationWorkflow()` - batch process pending validations |
-| E3.6 | Backfill integration - validate immediately after historical extraction |
+| E3.6 | Validation separated from extraction (clean separation of concerns) |
 | E3.7 | Deferred - price target validation skipped for MVP |
+| E3.8 | `dailyPipelineWorkflow()` - single orchestrator for E2.4 → E3.5 → E4.3 |
+| E3.10 | `resolveDelistedOutcomes()` - handle delisted/acquired ticker outcomes (uses E2.7 detection) |
 
 ## Key Decisions
 
 - **One row per mention per window** (normalized, flexible)
-- **2% excess return threshold** (hardcoded for MVP)
-- **Query by scored status** (resilient to errors, auto-retry)
-- **Daily workflow after price sync** (6pm ET, after prices available)
-- **Backfill validates immediately** (no waiting for batch)
+- **Dynamic excess return threshold** - volatility-normalized, window-scaled (see E3.2)
+- **Threshold stored per outcome** - `threshold_used` column for audit and reproducibility
+- **Outcome status field** for audit trail (validated, delisted, acquired, missing_price)
+- **Extraction and validation separated** - different concerns, different workflows
+- **Single pipeline orchestrator** - guarantees ordering, simplifies monitoring
 - **Price target validation deferred** (sparse data, complex normalization)
+- **Delisted ticker resolution** uses price-based logic, not simple sentiment mapping
 
 ## Execution Order
 
 1. E3.1 first - schema migration
-2. E3.2 second - calculation logic
+2. E3.2 second - calculation logic (includes dynamic threshold)
 3. E3.4 third - single mention validation
 4. E3.5 fourth - daily batch workflow
-5. E3.6 fifth - backfill integration
-6. E3.3, E3.7 are definitions/deferred
+5. E3.6 fifth - update extraction workflow to NOT validate
+6. E3.8 sixth - pipeline orchestrator
+7. E3.10 seventh - delisted ticker outcome resolution
+8. E3.3, E3.7 are definitions/deferred
 
 ## Dependencies
 
+- E2.4: `dailyPriceSyncWorkflow()` - called by E3.8
 - E2.5: `getPricesWithBaseline()` for fetching ticker + SPY prices
 - E2.6: Weekend/holiday handling for price lookups
-- E1: Mentions table with ticker, sentiment, video relationship
+- E2.7: `detectDelistedTickers()` - used by E3.10
+- E1: Mentions table with ticker, sentiment, mention_date
+- E4.3: `dailyAggregationsWorkflow()` - called by E3.8
+
+---
+
+## E3.9: Test Suite
+
+### Dynamic Threshold Tests
+
+```typescript
+// tests/unit/validation/dynamic-threshold.test.ts
+
+describe('calculateHitThreshold', () => {
+  describe('window scaling', () => {
+    it('should scale threshold with sqrt(time)', () => {
+      const vol = 0.15;  // 15% annualized
+
+      const threshold7d = calculateHitThreshold(7, vol);
+      const threshold30d = calculateHitThreshold(30, vol);
+      const threshold90d = calculateHitThreshold(90, vol);
+
+      // Threshold should scale with sqrt(window)
+      const ratio30to7 = threshold30d / threshold7d;
+      const expectedRatio = Math.sqrt(30) / Math.sqrt(7);
+      expect(ratio30to7).toBeCloseTo(expectedRatio, 2);
+
+      const ratio90to30 = threshold90d / threshold30d;
+      const expectedRatio90 = Math.sqrt(90) / Math.sqrt(30);
+      expect(ratio90to30).toBeCloseTo(expectedRatio90, 2);
+    });
+
+    it('should produce expected thresholds at baseline vol', () => {
+      const vol = 0.15;
+
+      expect(calculateHitThreshold(7, vol)).toBeCloseTo(0.0125, 3);   // ~1.25%
+      expect(calculateHitThreshold(30, vol)).toBeCloseTo(0.0259, 3);  // ~2.59%
+      expect(calculateHitThreshold(90, vol)).toBeCloseTo(0.0448, 3);  // ~4.48%
+      expect(calculateHitThreshold(180, vol)).toBeCloseTo(0.0634, 3); // ~6.34%
+    });
+  });
+
+  describe('volatility scaling', () => {
+    it('should scale threshold with volatility', () => {
+      const lowVol = calculateHitThreshold(30, 0.10);
+      const highVol = calculateHitThreshold(30, 0.30);
+
+      expect(highVol / lowVol).toBeCloseTo(3.0, 1);
+    });
+
+    it('should use baseline when vol is null', () => {
+      const withNull = calculateHitThreshold(30, null);
+      const withBaseline = calculateHitThreshold(30, 0.15);
+
+      expect(withNull).toBeCloseTo(withBaseline, 4);
+    });
+  });
+
+  describe('minimum threshold', () => {
+    it('should enforce floor at MIN_THRESHOLD', () => {
+      const veryLowVol = calculateHitThreshold(7, 0.01);
+      expect(veryLowVol).toBeGreaterThanOrEqual(0.002);
+    });
+  });
+});
+```
+
+### Outcome Calculation Tests
+
+```typescript
+// tests/unit/validation/outcome-calculation.test.ts
+
+describe('calculateOutcome', () => {
+  const defaultParams = {
+    windowDays: 30,
+    spyRealizedVol20d: 0.15
+  };
+
+  describe('bullish predictions', () => {
+    it('should hit when excess return exceeds threshold', () => {
+      const result = calculateOutcome(
+        'bullish',
+        100,   // priceAtMention
+        110,   // priceAtWindow (+10%)
+        100,   // spyAtMention
+        103,   // spyAtWindow (+3%)
+        defaultParams.windowDays,
+        defaultParams.spyRealizedVol20d
+      );
+
+      expect(result.tickerReturn).toBeCloseTo(0.10, 4);
+      expect(result.spyReturn).toBeCloseTo(0.03, 4);
+      expect(result.excessReturn).toBeCloseTo(0.07, 4);
+      expect(result.hit).toBe(true);
+    });
+
+    it('should miss when excess return below threshold', () => {
+      const result = calculateOutcome(
+        'bullish',
+        100, 102,  // +2%
+        100, 101,  // +1%
+        30, 0.15
+      );
+
+      expect(result.excessReturn).toBeCloseTo(0.01, 4);
+      expect(result.hit).toBe(false);  // +1% < ~2.6% threshold
+    });
+
+    it('should miss when stock underperforms', () => {
+      const result = calculateOutcome(
+        'bullish',
+        100, 95,   // -5%
+        100, 103,  // +3%
+        30, 0.15
+      );
+
+      expect(result.excessReturn).toBeCloseTo(-0.08, 4);
+      expect(result.hit).toBe(false);
+    });
+  });
+
+  describe('bearish predictions', () => {
+    it('should hit when stock underperforms by threshold', () => {
+      const result = calculateOutcome(
+        'bearish',
+        100, 90,   // -10%
+        100, 103,  // +3%
+        30, 0.15
+      );
+
+      expect(result.excessReturn).toBeCloseTo(-0.13, 4);
+      expect(result.hit).toBe(true);  // -13% <= -2.6% threshold
+    });
+
+    it('should miss when stock outperforms', () => {
+      const result = calculateOutcome(
+        'bearish',
+        100, 110,  // +10%
+        100, 105,  // +5%
+        30, 0.15
+      );
+
+      expect(result.excessReturn).toBeCloseTo(0.05, 4);
+      expect(result.hit).toBe(false);
+    });
+  });
+
+  describe('edge cases', () => {
+    it('should handle zero price at mention', () => {
+      const result = calculateOutcome('bullish', 0, 100, 100, 105, 30, 0.15);
+
+      expect(result.tickerReturn).toBe(0);
+      expect(result.hit).toBe(false);
+    });
+
+    it('should store threshold used for audit', () => {
+      const result = calculateOutcome('bullish', 100, 110, 100, 103, 30, 0.20);
+
+      expect(result.thresholdUsed).toBeGreaterThan(0);
+      expect(result.thresholdUsed).not.toEqual(0.02);  // Not static
+    });
+  });
+});
+```
+
+### Outcome Maturity Tests
+
+```typescript
+// tests/unit/validation/outcome-maturity.test.ts
+
+describe('Outcome Maturity', () => {
+  describe('getValidatableWindows', () => {
+    it('should only return windows that have passed', () => {
+      const mentionDate = '2024-06-01';
+
+      // 40 days later
+      const today = new Date('2024-07-11');
+      jest.setSystemTime(today);
+
+      const validatable = getValidatableWindows(mentionDate, [7, 30, 90, 180]);
+
+      expect(validatable).toEqual([7, 30]);
+      expect(validatable).not.toContain(90);
+      expect(validatable).not.toContain(180);
+    });
+
+    it('should return empty for recent mentions', () => {
+      const mentionDate = '2024-07-10';
+      jest.setSystemTime(new Date('2024-07-11'));
+
+      const validatable = getValidatableWindows(mentionDate, [7, 30, 90, 180]);
+
+      expect(validatable).toEqual([]);
+    });
+
+    it('should return all windows for old mentions', () => {
+      const mentionDate = '2024-01-01';
+      jest.setSystemTime(new Date('2024-07-11'));
+
+      const validatable = getValidatableWindows(mentionDate, [7, 30, 90, 180]);
+
+      expect(validatable).toEqual([7, 30, 90, 180]);
+    });
+  });
+
+  describe('validateMentionWorkflow', () => {
+    it('should skip already scored windows', async () => {
+      const db = await createTestDatabase();
+      const mentionId = await insertMention(db, { date: '2024-01-01' });
+
+      // Pre-score 7d window
+      await insertOutcome(db, { mentionId, windowDays: 7, hit: true });
+
+      jest.setSystemTime(new Date('2024-02-15'));
+
+      const result = await validateMentionWorkflow(mentionId, 'AAPL', 'bullish', '2024-01-01');
+
+      // Should score 30d but skip 7d
+      expect(result.scored).toBe(1);  // Only 30d
+      expect(result.skipped).toBe(0);
+    });
+  });
+});
+```
+
+### Integration Tests
+
+```typescript
+// tests/integration/validation-pipeline.test.ts
+
+describe('Validation Pipeline Integration', () => {
+  it('should validate only mature windows in daily workflow', async () => {
+    const db = await createTestDatabase();
+    const snapshotDate = '2024-06-30';
+
+    // Insert mentions at different dates
+    await insertMention(db, { date: '2024-06-20', ticker: 'AAPL' });  // 10 days - only 7d mature
+    await insertMention(db, { date: '2024-05-15', ticker: 'MSFT' });  // 46 days - 7d, 30d mature
+    await insertMention(db, { date: '2024-01-01', ticker: 'GOOGL' }); // 181 days - all mature
+
+    await seedPrices(db, ['AAPL', 'MSFT', 'GOOGL', 'SPY']);
+    await dailyValidationWorkflow(db, { snapshotDate });
+
+    const outcomes = await getAllOutcomes(db);
+
+    // AAPL: only 7d
+    const aaplOutcomes = outcomes.filter(o => o.ticker === 'AAPL');
+    expect(aaplOutcomes.map(o => o.windowDays)).toEqual([7]);
+
+    // MSFT: 7d and 30d
+    const msftOutcomes = outcomes.filter(o => o.ticker === 'MSFT');
+    expect(msftOutcomes.map(o => o.windowDays).sort()).toEqual([7, 30]);
+
+    // GOOGL: all windows
+    const googlOutcomes = outcomes.filter(o => o.ticker === 'GOOGL');
+    expect(googlOutcomes.map(o => o.windowDays).sort()).toEqual([7, 30, 90, 180]);
+  });
+
+  it('should store dynamic threshold used per outcome', async () => {
+    const db = await createTestDatabase();
+
+    // High vol environment
+    await seedSpyVolatility(db, { date: '2024-06-01', realizedVol20d: 0.25 });
+
+    await insertMention(db, { date: '2024-05-01', ticker: 'AAPL' });
+    await seedPrices(db, ['AAPL', 'SPY']);
+
+    await dailyValidationWorkflow(db, { snapshotDate: '2024-06-30' });
+
+    const outcome = await getOutcome(db, { ticker: 'AAPL', windowDays: 30 });
+
+    // High vol should produce higher threshold
+    expect(outcome.thresholdUsed).toBeGreaterThan(0.03);  // > 3%
+  });
+});
+```
