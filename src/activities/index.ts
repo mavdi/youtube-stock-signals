@@ -4,3 +4,4 @@ export { extractMentionsFromTranscript } from './ollama.js';
 export { fetchDailyPrices, fetchPriceRange } from './tiingo.js';
 export { upsertValidTickers, lookupValidTicker, logUnknownTicker, getUnknownTickers, normalizeTicker } from './tickers.js';
 export { parseTiingoTickersCsv, fetchTiingoSupportedTickers } from './tiingo-tickers.js';
+export { backfillPricesForTicker, type BackfillResult } from './prices.js';
