@@ -1,6 +1,7 @@
 import { executeChild, log } from '@temporalio/workflow';
 import { dailyPriceSyncWorkflow, type DailySyncResult } from './dailyPriceSync.js';
 import { dailyValidationWorkflow, type ValidationReport } from './dailyValidation.js';
+import { dailyAggregationsWorkflow, type AggregationsReport } from './dailyAggregations.js';
 
 /**
  * Extract root cause message from nested Temporal errors.
@@ -24,8 +25,7 @@ export interface DailyPipelineReport {
   date: string;
   priceSync: DailySyncResult | null;
   validation: ValidationReport | null;
-  // TODO: Add aggregations when E4.3 is built
-  // aggregations: AggregationReport | null;
+  aggregations: AggregationsReport | null;
   success: boolean;
   error?: string;
 }
@@ -39,6 +39,7 @@ export async function dailyPipelineWorkflow(
     date,
     priceSync: null,
     validation: null,
+    aggregations: null,
     success: false,
   };
 
@@ -64,17 +65,19 @@ export async function dailyPipelineWorkflow(
       workflowId: `daily-validation-${date}`,
     });
 
-    // TODO: Phase 3: Aggregations (E4.3) - Add when Epic 4 is built
-    // log.info('Phase 3: Aggregations');
-    // report.aggregations = await executeChild(dailyAggregationsWorkflow, {
-    //   args: [date],
-    //   workflowId: `daily-aggregations-${date}`,
-    // });
+    // Phase 3: Aggregations (E4.3)
+    log.info('Phase 3: Aggregations');
+    report.aggregations = await executeChild(dailyAggregationsWorkflow, {
+      args: [date],
+      workflowId: `daily-aggregations-${date}`,
+    });
 
     report.success = true;
     log.info('Daily pipeline completed successfully', {
       priceSyncTickers: report.priceSync.tickerCount,
       validationMentions: report.validation.mentionsProcessed,
+      aggregationsChannels: report.aggregations?.channelsProcessed ?? 0,
+      aggregationsTickers: report.aggregations?.tickersProcessed ?? 0,
     });
   } catch (error) {
     // Extract root cause from Temporal's nested error structure

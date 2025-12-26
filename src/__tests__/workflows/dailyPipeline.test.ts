@@ -41,6 +41,19 @@ describe('dailyPipelineWorkflow', () => {
       getPrice: async () => null,
       getClosestPrice: async () => null,
       saveOutcomesV2: async () => {},
+      // Aggregation activities
+      getAllChannels: async () => {
+        callOrder.push('getAllChannels');
+        return [];
+      },
+      calculateChannelFeatures: async () => ({}),
+      saveChannelFeatures: async () => {},
+      getActiveTickers: async () => {
+        callOrder.push('getActiveTickers');
+        return [];
+      },
+      calculateTickerAggregation: async () => ({}),
+      saveTickerAggregation: async () => {},
     };
 
     const worker = await Worker.create({
@@ -61,14 +74,17 @@ describe('dailyPipelineWorkflow', () => {
     expect(result.success).toBe(true);
     expect(result.priceSync).toBeDefined();
     expect(result.validation).toBeDefined();
+    expect(result.aggregations).toBeDefined();
 
-    // Verify ordering: price sync before validation
+    // Verify ordering: price sync before validation before aggregations
     const priceSyncIdx = callOrder.findIndex(c => c.includes('backfillPricesForTicker'));
     const validationIdx = callOrder.findIndex(c => c === 'getMentionsWithPendingValidation');
+    const aggregationsIdx = callOrder.findIndex(c => c === 'getAllChannels');
     expect(priceSyncIdx).toBeLessThan(validationIdx);
+    expect(validationIdx).toBeLessThan(aggregationsIdx);
   });
 
-  it('skips both phases on weekend', async () => {
+  it('skips all phases on weekend', async () => {
     const activities = {
       getDistinctMentionTickers: async () => {
         throw new Error('Should not be called on weekend');
@@ -83,6 +99,17 @@ describe('dailyPipelineWorkflow', () => {
       getPrice: async () => null,
       getClosestPrice: async () => null,
       saveOutcomesV2: async () => {},
+      // Aggregation activities
+      getAllChannels: async () => {
+        throw new Error('Should not be called on weekend');
+      },
+      calculateChannelFeatures: async () => ({}),
+      saveChannelFeatures: async () => {},
+      getActiveTickers: async () => {
+        throw new Error('Should not be called on weekend');
+      },
+      calculateTickerAggregation: async () => ({}),
+      saveTickerAggregation: async () => {},
     };
 
     const worker = await Worker.create({
@@ -116,6 +143,13 @@ describe('dailyPipelineWorkflow', () => {
       getPrice: async () => null,
       getClosestPrice: async () => null,
       saveOutcomesV2: async () => {},
+      // Aggregation activities
+      getAllChannels: async () => [],
+      calculateChannelFeatures: async () => ({}),
+      saveChannelFeatures: async () => {},
+      getActiveTickers: async () => [],
+      calculateTickerAggregation: async () => ({}),
+      saveTickerAggregation: async () => {},
     };
 
     const worker = await Worker.create({
