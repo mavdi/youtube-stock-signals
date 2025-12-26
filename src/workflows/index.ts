@@ -10,3 +10,4 @@ export { refreshChannelMetadataWorkflow, type RefreshChannelMetadataResult } fro
 export { backfillPricesWorkflow, type BackfillReport } from './backfillPrices.js';
 export { dailyPriceSyncWorkflow, type DailySyncResult } from './dailyPriceSync.js';
 export { dailyValidationWorkflow, type ValidationReport } from './dailyValidation.js';
+export { dailyPipelineWorkflow, type DailyPipelineReport } from './dailyPipeline.js';

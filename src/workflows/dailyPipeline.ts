@@ -1,0 +1,87 @@
+import { executeChild, log } from '@temporalio/workflow';
+import { dailyPriceSyncWorkflow, type DailySyncResult } from './dailyPriceSync.js';
+import { dailyValidationWorkflow, type ValidationReport } from './dailyValidation.js';
+
+/**
+ * Extract root cause message from nested Temporal errors.
+ * Child workflow failures wrap the original error in cause chain.
+ */
+function extractErrorMessage(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+
+  // Walk the cause chain to find the root cause
+  let current: Error = error;
+  while (current.cause instanceof Error) {
+    current = current.cause;
+  }
+
+  return current.message;
+}
+
+export interface DailyPipelineReport {
+  date: string;
+  priceSync: DailySyncResult | null;
+  validation: ValidationReport | null;
+  // TODO: Add aggregations when E4.3 is built
+  // aggregations: AggregationReport | null;
+  success: boolean;
+  error?: string;
+}
+
+export async function dailyPipelineWorkflow(
+  date: string
+): Promise<DailyPipelineReport> {
+  log.info('Starting daily pipeline', { date });
+
+  const report: DailyPipelineReport = {
+    date,
+    priceSync: null,
+    validation: null,
+    success: false,
+  };
+
+  try {
+    // Phase 1: Sync prices (E2.4)
+    log.info('Phase 1: Price sync');
+    report.priceSync = await executeChild(dailyPriceSyncWorkflow, {
+      args: [date],
+      workflowId: `daily-price-sync-${date}`,
+    });
+
+    // Skip validation if price sync was skipped (weekend)
+    if (report.priceSync.skipped) {
+      log.info('Skipping validation (price sync skipped)', { reason: report.priceSync.skipReason });
+      report.success = true;
+      return report;
+    }
+
+    // Phase 2: Validate mentions with mature windows (E3.5)
+    log.info('Phase 2: Validation');
+    report.validation = await executeChild(dailyValidationWorkflow, {
+      args: [date],
+      workflowId: `daily-validation-${date}`,
+    });
+
+    // TODO: Phase 3: Aggregations (E4.3) - Add when Epic 4 is built
+    // log.info('Phase 3: Aggregations');
+    // report.aggregations = await executeChild(dailyAggregationsWorkflow, {
+    //   args: [date],
+    //   workflowId: `daily-aggregations-${date}`,
+    // });
+
+    report.success = true;
+    log.info('Daily pipeline completed successfully', {
+      priceSyncTickers: report.priceSync.tickerCount,
+      validationMentions: report.validation.mentionsProcessed,
+    });
+  } catch (error) {
+    // Extract root cause from Temporal's nested error structure
+    const msg = extractErrorMessage(error);
+    report.error = msg;
+    log.error('Daily pipeline failed', { error: msg });
+  }
+
+  return report;
+}
