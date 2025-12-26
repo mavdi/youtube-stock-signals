@@ -47,3 +47,32 @@ export function calculateSmoothedAccuracy(
 
   return { raw, smoothed, confidence, sampleSize: total };
 }
+
+export interface VelocityMetrics {
+  videosPerDay7d: number;
+  videosPerDay30d: number;
+  velocityTrend: number | null;
+}
+
+/**
+ * Calculate video posting velocity metrics.
+ *
+ * @param videos7d - Number of videos in last 7 days
+ * @param videos30d - Number of videos in last 30 days
+ */
+export function calculateVelocityMetrics(
+  videos7d: number,
+  videos30d: number
+): VelocityMetrics {
+  const videosPerDay7d = videos7d / 7;
+  const videosPerDay30d = videos30d / 30;
+
+  // Trend: ratio of recent velocity to longer-term velocity
+  // > 1.0 = posting more frequently recently
+  // < 1.0 = slowing down
+  const velocityTrend = videosPerDay30d > 0
+    ? videosPerDay7d / videosPerDay30d
+    : null;
+
+  return { videosPerDay7d, videosPerDay30d, velocityTrend };
+}

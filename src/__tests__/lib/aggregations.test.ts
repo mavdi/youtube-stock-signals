@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateSmoothedAccuracy } from '../../lib/aggregations.js';
+import { calculateSmoothedAccuracy, calculateVelocityMetrics } from '../../lib/aggregations.js';
 
 describe('calculateSmoothedAccuracy', () => {
   const POPULATION_MEAN = 0.5;
@@ -60,5 +60,38 @@ describe('calculateSmoothedAccuracy', () => {
       expect(n20.confidence).toBeCloseTo(0.667, 2);
       expect(n100.confidence).toBeCloseTo(0.909, 2);
     });
+  });
+});
+
+describe('calculateVelocityMetrics', () => {
+  it('should calculate videos per day for 7d and 30d', () => {
+    const result = calculateVelocityMetrics(7, 14);
+
+    expect(result.videosPerDay7d).toBeCloseTo(1.0, 2);    // 7/7
+    expect(result.videosPerDay30d).toBeCloseTo(0.467, 2); // 14/30
+  });
+
+  it('should calculate velocity trend as ratio of recent to longer-term', () => {
+    // 7 videos in 7 days (1/day), 14 in 30 days (0.467/day)
+    // Trend = 1 / 0.467 = 2.14 (accelerating)
+    const result = calculateVelocityMetrics(7, 14);
+
+    expect(result.velocityTrend).toBeCloseTo(2.14, 1);
+  });
+
+  it('should return null velocity trend when no 30d videos', () => {
+    const result = calculateVelocityMetrics(3, 0);
+
+    expect(result.videosPerDay7d).toBeCloseTo(0.429, 2);
+    expect(result.videosPerDay30d).toBe(0);
+    expect(result.velocityTrend).toBeNull();
+  });
+
+  it('should handle zero videos', () => {
+    const result = calculateVelocityMetrics(0, 0);
+
+    expect(result.videosPerDay7d).toBe(0);
+    expect(result.videosPerDay30d).toBe(0);
+    expect(result.velocityTrend).toBeNull();
   });
 });
