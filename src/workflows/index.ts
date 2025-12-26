@@ -10,3 +10,4 @@ export { refreshValidTickersWorkflow, type RefreshValidTickersResult } from './r
 export { refreshChannelMetadataWorkflow, type RefreshChannelMetadataResult } from './refreshChannelMetadata.js';
 export { backfillPricesWorkflow, type BackfillReport } from './backfillPrices.js';
 export { dailyPriceSyncWorkflow, type DailySyncResult } from './dailyPriceSync.js';
+export { dailyValidationWorkflow, type ValidationReport } from './dailyValidation.js';

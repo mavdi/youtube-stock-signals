@@ -1,4 +1,10 @@
-import type { DbActivities } from '../activities/db.js';
+import type { Price } from './schema.js';
+
+// Minimal interface for price lookup operations
+export interface PriceLookupDb {
+  getPrice(ticker: string, date: string): Promise<Price | null>;
+  getClosestPrice(ticker: string, date: string, lookbackDays?: number): Promise<Price | null>;
+}
 
 export interface PriceAtResult {
   price: number;
@@ -18,7 +24,7 @@ function addDays(date: string, days: number): string {
 export async function getPriceAt(
   ticker: string,
   date: string,
-  db: DbActivities
+  db: PriceLookupDb
 ): Promise<PriceAtResult | null> {
   // Try exact date first
   let price = await db.getPrice(ticker, date);
@@ -40,7 +46,7 @@ export async function getPricesAtWindows(
   ticker: string,
   baseDate: string,
   windows: number[],
-  db: DbActivities
+  db: PriceLookupDb
 ): Promise<WindowPrices> {
   const results: WindowPrices = {};
 
@@ -75,7 +81,7 @@ export async function getPricesWithBaseline(
   ticker: string,
   baseDate: string,
   windows: number[],
-  db: DbActivities,
+  db: PriceLookupDb,
   baseline: string = 'SPY'
 ): Promise<PricesWithBaseline> {
   const [tickerPrices, baselinePrices] = await Promise.all([
