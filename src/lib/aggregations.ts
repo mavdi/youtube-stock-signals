@@ -95,3 +95,33 @@ export function calculateAccuracyTrend(
 
   return accuracy30d - accuracy90d;
 }
+
+export interface MentionWithChannelAccuracy {
+  confidence: number;
+  channelAccuracy: SmoothedAccuracy;
+}
+
+/**
+ * Calculate weighted average confidence across mentions.
+ *
+ * Weight = smoothed_accuracy × confidence
+ * This naturally down-weights channels with small sample sizes.
+ *
+ * @param mentions - Mentions with their source channel's accuracy
+ */
+export function calculateWeightedConfidence(
+  mentions: MentionWithChannelAccuracy[]
+): number | null {
+  if (mentions.length === 0) return null;
+
+  const weightedSum = mentions.reduce((sum, m) => {
+    const weight = m.channelAccuracy.smoothed * m.channelAccuracy.confidence;
+    return sum + m.confidence * weight;
+  }, 0);
+
+  const weightSum = mentions.reduce((sum, m) => {
+    return sum + m.channelAccuracy.smoothed * m.channelAccuracy.confidence;
+  }, 0);
+
+  return weightSum > 0 ? weightedSum / weightSum : null;
+}

@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   calculateSmoothedAccuracy,
   calculateVelocityMetrics,
-  calculateAccuracyTrend
+  calculateAccuracyTrend,
+  calculateWeightedConfidence,
+  type MentionWithChannelAccuracy
 } from '../../lib/aggregations.js';
 
 describe('calculateSmoothedAccuracy', () => {
@@ -126,5 +128,62 @@ describe('calculateAccuracyTrend', () => {
   it('should return null when both are null', () => {
     const trend = calculateAccuracyTrend(null, null);
     expect(trend).toBeNull();
+  });
+});
+
+describe('calculateWeightedConfidence', () => {
+  it('should weight by smoothed accuracy and confidence', () => {
+    const mentions: MentionWithChannelAccuracy[] = [
+      {
+        confidence: 0.9,
+        channelAccuracy: { smoothed: 0.8, confidence: 0.9, raw: 0.8, sampleSize: 50 }
+      },
+      {
+        confidence: 0.7,
+        channelAccuracy: { smoothed: 0.5, confidence: 0.3, raw: 0.6, sampleSize: 5 }
+      }
+    ];
+
+    const weighted = calculateWeightedConfidence(mentions);
+
+    // Weight1 = 0.8 × 0.9 = 0.72
+    // Weight2 = 0.5 × 0.3 = 0.15
+    // Weighted = (0.9 × 0.72 + 0.7 × 0.15) / (0.72 + 0.15) = 0.865
+    expect(weighted).toBeCloseTo(0.865, 2);
+  });
+
+  it('should ignore zero-confidence channels', () => {
+    const mentions: MentionWithChannelAccuracy[] = [
+      {
+        confidence: 0.9,
+        channelAccuracy: { smoothed: 0.7, confidence: 0.8, raw: 0.7, sampleSize: 40 }
+      },
+      {
+        confidence: 0.95,
+        channelAccuracy: { smoothed: 0.5, confidence: 0, raw: null, sampleSize: 0 }
+      }
+    ];
+
+    const weighted = calculateWeightedConfidence(mentions);
+
+    // Second mention has zero weight
+    expect(weighted).toBeCloseTo(0.9, 2);
+  });
+
+  it('should return null for empty mentions', () => {
+    const weighted = calculateWeightedConfidence([]);
+    expect(weighted).toBeNull();
+  });
+
+  it('should return null when all channels have zero confidence', () => {
+    const mentions: MentionWithChannelAccuracy[] = [
+      {
+        confidence: 0.9,
+        channelAccuracy: { smoothed: 0.5, confidence: 0, raw: null, sampleSize: 0 }
+      }
+    ];
+
+    const weighted = calculateWeightedConfidence(mentions);
+    expect(weighted).toBeNull();
   });
 });
