@@ -47,6 +47,65 @@ export async function getChannelAccuracy(
   };
 }
 
+export interface TickerMentionWithAccuracy {
+  mentionId: number;
+  ticker: string;
+  sentiment: 'bullish' | 'bearish';
+  confidence: number;
+  channelId: string;
+  channelAccuracy: SmoothedAccuracy;
+}
+
+/**
+ * Get mentions for a ticker with their source channel's accuracy.
+ */
+export async function getTickerMentionsWithChannelAccuracy(
+  ticker: string,
+  snapshotDate: string,
+  lookbackDays: number,
+  windowDays: number
+): Promise<TickerMentionWithAccuracy[]> {
+  const db = getDatabase();
+  const lookbackStart = addDays(snapshotDate, -lookbackDays);
+
+  // Get mentions
+  const mentions = db.prepare(`
+    SELECT
+      m.id as mentionId,
+      m.ticker,
+      m.sentiment,
+      m.confidence,
+      v.channel_id as channelId
+    FROM mentions m
+    JOIN videos v ON m.video_id = v.id
+    WHERE m.ticker = ?
+      AND date(v.published_at) >= ?
+      AND date(v.published_at) <= ?
+  `).all(ticker, lookbackStart, snapshotDate) as {
+    mentionId: number;
+    ticker: string;
+    sentiment: 'bullish' | 'bearish';
+    confidence: number;
+    channelId: string;
+  }[];
+
+  // Get unique channel IDs
+  const channelIds = [...new Set(mentions.map(m => m.channelId))];
+
+  // Calculate accuracy for each channel
+  const channelAccuracies = new Map<string, SmoothedAccuracy>();
+  for (const channelId of channelIds) {
+    const accuracy = await getChannelAccuracy(channelId, snapshotDate, windowDays);
+    channelAccuracies.set(channelId, accuracy.hitRate);
+  }
+
+  // Combine mentions with channel accuracy
+  return mentions.map(m => ({
+    ...m,
+    channelAccuracy: channelAccuracies.get(m.channelId)!,
+  }));
+}
+
 /**
  * Get tickers with mentions in the last 90 days.
  */
