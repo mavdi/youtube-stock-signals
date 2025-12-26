@@ -22,6 +22,16 @@ import {
   fetchTiingoSupportedTickers,
 } from './activities/tiingo-tickers.js';
 import { createPriceActivities } from './activities/prices.js';
+import {
+  getChannelAccuracy,
+  getActiveTickers,
+  getTickerMentionsWithChannelAccuracy,
+  saveChannelFeatures,
+  saveTickerAggregation,
+  calculateChannelFeatures,
+  calculateTickerAggregation,
+  getAllChannels,
+} from './activities/aggregations.js';
 
 /**
  * Validates that all required environment variables are set
@@ -89,6 +99,15 @@ async function run() {
       fetchTiingoSupportedTickers,
       // Price activities
       ...priceActivities,
+      // Aggregation activities
+      getChannelAccuracy,
+      getActiveTickers,
+      getTickerMentionsWithChannelAccuracy,
+      saveChannelFeatures,
+      saveTickerAggregation,
+      calculateChannelFeatures,
+      calculateTickerAggregation,
+      getAllChannels,
     },
   });
 
