@@ -264,6 +264,26 @@ export function createDatabase(path: string): Database.Database {
     db.exec(`CREATE INDEX IF NOT EXISTS idx_outcomes_scored ON outcomes(scored_at)`);
   }
 
+  // Migration: Add E4 columns to channel_features table
+  const cfColumns = db.prepare(`PRAGMA table_info(channel_features)`).all();
+  const cfColumnNames = (cfColumns as { name: string }[]).map(c => c.name);
+
+  if (!cfColumnNames.includes('videos_per_day_7d')) {
+    db.exec(`ALTER TABLE channel_features ADD COLUMN videos_per_day_7d REAL`);
+  }
+  if (!cfColumnNames.includes('videos_per_day_30d')) {
+    db.exec(`ALTER TABLE channel_features ADD COLUMN videos_per_day_30d REAL`);
+  }
+  if (!cfColumnNames.includes('velocity_trend')) {
+    db.exec(`ALTER TABLE channel_features ADD COLUMN velocity_trend REAL`);
+  }
+  if (!cfColumnNames.includes('accuracy_trend')) {
+    db.exec(`ALTER TABLE channel_features ADD COLUMN accuracy_trend REAL`);
+  }
+  if (!cfColumnNames.includes('avg_confidence_30d')) {
+    db.exec(`ALTER TABLE channel_features ADD COLUMN avg_confidence_30d REAL`);
+  }
+
   return db;
 }
 

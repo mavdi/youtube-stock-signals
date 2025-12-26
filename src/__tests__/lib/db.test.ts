@@ -383,4 +383,18 @@ describe('database setup', () => {
       expect(columnNames).toContain('metadata_updated_at');
     });
   });
+
+  describe('channel_features schema migration', () => {
+    it('should have velocity columns after migration', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare('PRAGMA table_info(channel_features)').all() as { name: string }[];
+      const columnNames = columns.map(c => c.name);
+
+      expect(columnNames).toContain('videos_per_day_7d');
+      expect(columnNames).toContain('videos_per_day_30d');
+      expect(columnNames).toContain('velocity_trend');
+      expect(columnNames).toContain('accuracy_trend');
+      expect(columnNames).toContain('avg_confidence_30d');
+    });
+  });
 });
