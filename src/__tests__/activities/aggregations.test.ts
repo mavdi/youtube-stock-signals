@@ -1,7 +1,13 @@
 // src/__tests__/activities/aggregations.test.ts
 import { describe, it, expect, beforeEach } from 'vitest';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelAccuracy, getActiveTickers, getTickerMentionsWithChannelAccuracy } from '../../activities/aggregations.js';
+import {
+  getChannelAccuracy,
+  getActiveTickers,
+  getTickerMentionsWithChannelAccuracy,
+  saveChannelFeatures,
+  type ChannelFeaturesRow
+} from '../../activities/aggregations.js';
 
 describe('getChannelAccuracy', () => {
   beforeEach(() => {
@@ -168,5 +174,89 @@ describe('getTickerMentionsWithChannelAccuracy', () => {
 
     const mentions30d = await getTickerMentionsWithChannelAccuracy('AAPL', '2024-06-10', 30, 30);
     expect(mentions30d.length).toBe(1); // June 1 is within 30-day window
+  });
+});
+
+describe('saveChannelFeatures', () => {
+  beforeEach(() => {
+    initDatabase(':memory:');
+    const db = getDatabase();
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES ('ch1', 'Test', '2024-01-01')`).run();
+  });
+
+  it('should insert new channel features', async () => {
+    const features: ChannelFeaturesRow = {
+      channelId: 'ch1',
+      date: '2024-06-15',
+      accuracy7d: 0.75,
+      accuracy30d: 0.70,
+      accuracy90d: 0.65,
+      accuracy180d: 0.60,
+      accuracyTrend: 0.05,
+      videos7d: 5,
+      videos30d: 15,
+      videosPerDay7d: 0.714,
+      videosPerDay30d: 0.5,
+      velocityTrend: 1.43,
+      mentionsPerVideo7d: 2.5,
+      mentionsPerVideo30d: 2.0,
+      avgConfidence7d: 0.8,
+      avgConfidence30d: 0.75,
+      confidenceAccuracyCorr30d: 0.3,
+      accuracyStddev30d: 0.1,
+      sentimentRatio7d: 0.6,
+      uniqueTickers7d: 10,
+      uniqueTickers30d: 25,
+    };
+
+    await saveChannelFeatures(features);
+
+    const db = getDatabase();
+    const row = db.prepare('SELECT * FROM channel_features WHERE channel_id = ? AND date = ?').get('ch1', '2024-06-15') as any;
+
+    expect(row.accuracy_7d).toBeCloseTo(0.75, 2);
+    expect(row.accuracy_trend).toBeCloseTo(0.05, 2);
+    expect(row.videos_per_day_7d).toBeCloseTo(0.714, 2);
+    expect(row.velocity_trend).toBeCloseTo(1.43, 2);
+  });
+
+  it('should upsert on conflict', async () => {
+    const features1: ChannelFeaturesRow = {
+      channelId: 'ch1',
+      date: '2024-06-15',
+      accuracy7d: 0.70,
+      accuracy30d: null,
+      accuracy90d: null,
+      accuracy180d: null,
+      accuracyTrend: null,
+      videos7d: 5,
+      videos30d: 10,
+      videosPerDay7d: 0.5,
+      videosPerDay30d: 0.33,
+      velocityTrend: 1.5,
+      mentionsPerVideo7d: null,
+      mentionsPerVideo30d: null,
+      avgConfidence7d: null,
+      avgConfidence30d: null,
+      confidenceAccuracyCorr30d: null,
+      accuracyStddev30d: null,
+      sentimentRatio7d: null,
+      uniqueTickers7d: 0,
+      uniqueTickers30d: 0,
+    };
+
+    await saveChannelFeatures(features1);
+
+    const features2: ChannelFeaturesRow = {
+      ...features1,
+      accuracy7d: 0.80, // Updated
+    };
+
+    await saveChannelFeatures(features2);
+
+    const db = getDatabase();
+    const rows = db.prepare('SELECT * FROM channel_features WHERE channel_id = ?').all('ch1');
+    expect(rows.length).toBe(1);
+    expect((rows[0] as any).accuracy_7d).toBeCloseTo(0.80, 2);
   });
 });

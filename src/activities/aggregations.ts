@@ -122,3 +122,79 @@ export async function getActiveTickers(date: string): Promise<string[]> {
 
   return rows.map(r => r.ticker);
 }
+
+export interface ChannelFeaturesRow {
+  channelId: string;
+  date: string;
+  accuracy7d: number | null;
+  accuracy30d: number | null;
+  accuracy90d: number | null;
+  accuracy180d: number | null;
+  accuracyTrend: number | null;
+  videos7d: number;
+  videos30d: number;
+  videosPerDay7d: number | null;
+  videosPerDay30d: number | null;
+  velocityTrend: number | null;
+  mentionsPerVideo7d: number | null;
+  mentionsPerVideo30d: number | null;
+  avgConfidence7d: number | null;
+  avgConfidence30d: number | null;
+  confidenceAccuracyCorr30d: number | null;
+  accuracyStddev30d: number | null;
+  sentimentRatio7d: number | null;
+  uniqueTickers7d: number;
+  uniqueTickers30d: number;
+}
+
+/**
+ * Save channel features snapshot.
+ */
+export async function saveChannelFeatures(features: ChannelFeaturesRow): Promise<void> {
+  const db = getDatabase();
+
+  db.prepare(`
+    INSERT INTO channel_features (
+      channel_id, date,
+      accuracy_7d, accuracy_30d, accuracy_90d, accuracy_180d, accuracy_trend,
+      videos_7d, videos_30d,
+      videos_per_day_7d, videos_per_day_30d, velocity_trend,
+      mentions_per_video_7d, mentions_per_video_30d,
+      avg_confidence_7d, avg_confidence_30d,
+      confidence_accuracy_corr_30d, accuracy_stddev_30d,
+      sentiment_ratio_7d,
+      unique_tickers_7d, unique_tickers_30d
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(channel_id, date) DO UPDATE SET
+      accuracy_7d = excluded.accuracy_7d,
+      accuracy_30d = excluded.accuracy_30d,
+      accuracy_90d = excluded.accuracy_90d,
+      accuracy_180d = excluded.accuracy_180d,
+      accuracy_trend = excluded.accuracy_trend,
+      videos_7d = excluded.videos_7d,
+      videos_30d = excluded.videos_30d,
+      videos_per_day_7d = excluded.videos_per_day_7d,
+      videos_per_day_30d = excluded.videos_per_day_30d,
+      velocity_trend = excluded.velocity_trend,
+      mentions_per_video_7d = excluded.mentions_per_video_7d,
+      mentions_per_video_30d = excluded.mentions_per_video_30d,
+      avg_confidence_7d = excluded.avg_confidence_7d,
+      avg_confidence_30d = excluded.avg_confidence_30d,
+      confidence_accuracy_corr_30d = excluded.confidence_accuracy_corr_30d,
+      accuracy_stddev_30d = excluded.accuracy_stddev_30d,
+      sentiment_ratio_7d = excluded.sentiment_ratio_7d,
+      unique_tickers_7d = excluded.unique_tickers_7d,
+      unique_tickers_30d = excluded.unique_tickers_30d
+  `).run(
+    features.channelId, features.date,
+    features.accuracy7d, features.accuracy30d, features.accuracy90d, features.accuracy180d, features.accuracyTrend,
+    features.videos7d, features.videos30d,
+    features.videosPerDay7d, features.videosPerDay30d, features.velocityTrend,
+    features.mentionsPerVideo7d, features.mentionsPerVideo30d,
+    features.avgConfidence7d, features.avgConfidence30d,
+    features.confidenceAccuracyCorr30d, features.accuracyStddev30d,
+    features.sentimentRatio7d,
+    features.uniqueTickers7d, features.uniqueTickers30d
+  );
+}
