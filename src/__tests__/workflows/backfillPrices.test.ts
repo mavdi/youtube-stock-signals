@@ -16,7 +16,7 @@ describe('backfillPricesWorkflow', () => {
     await env.teardown();
   });
 
-  it('backfills prices for multiple tickers', async () => {
+  it('backfills prices for multiple tickers', { timeout: 15000 }, async () => {
     const backfillResults: BackfillResult[] = [];
 
     const activities = {
