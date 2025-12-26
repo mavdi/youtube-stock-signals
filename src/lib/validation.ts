@@ -32,3 +32,61 @@ export function calculateHitThreshold(
   // Floor at transaction cost estimate
   return Math.max(threshold, MIN_THRESHOLD);
 }
+
+export interface OutcomeCalculation {
+  tickerReturn: number;
+  spyReturn: number;
+  excessReturn: number;
+  hit: boolean;
+  thresholdUsed: number;
+}
+
+/**
+ * Calculate outcome for a prediction.
+ *
+ * @param sentiment - 'bullish' or 'bearish'
+ * @param priceAtMention - Ticker price at mention date
+ * @param priceAtWindow - Ticker price at window end
+ * @param spyAtMention - SPY price at mention date
+ * @param spyAtWindow - SPY price at window end
+ * @param windowDays - Holding period
+ * @param spyRealizedVol - Current volatility (null uses baseline)
+ */
+export function calculateOutcome(
+  sentiment: 'bullish' | 'bearish',
+  priceAtMention: number,
+  priceAtWindow: number,
+  spyAtMention: number,
+  spyAtWindow: number,
+  windowDays: number,
+  spyRealizedVol: number | null
+): OutcomeCalculation {
+  // Guard against division by zero
+  if (priceAtMention === 0 || spyAtMention === 0) {
+    return {
+      tickerReturn: 0,
+      spyReturn: 0,
+      excessReturn: 0,
+      hit: false,
+      thresholdUsed: 0,
+    };
+  }
+
+  const tickerReturn = (priceAtWindow - priceAtMention) / priceAtMention;
+  const spyReturn = (spyAtWindow - spyAtMention) / spyAtMention;
+  const excessReturn = tickerReturn - spyReturn;
+
+  // Dynamic threshold based on volatility and window
+  const threshold = calculateHitThreshold(windowDays, spyRealizedVol);
+
+  let hit: boolean;
+  if (sentiment === 'bullish') {
+    // Bullish hit = beat market by threshold amount
+    hit = excessReturn >= threshold;
+  } else {
+    // Bearish hit = underperform market by threshold amount
+    hit = excessReturn <= -threshold;
+  }
+
+  return { tickerReturn, spyReturn, excessReturn, hit, thresholdUsed: threshold };
+}
