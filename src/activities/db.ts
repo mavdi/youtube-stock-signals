@@ -287,6 +287,7 @@ export interface DbActivities {
   getOutcomesForMention(mentionId: number): Promise<OutcomeV2[]>;
   getScoredWindowsForMention(mentionId: number): Promise<number[]>;
   getMentionsWithPendingValidation(today: string): Promise<PendingMention[]>;
+  getMentionsByTicker(ticker: string): Promise<Mention[]>;
 
   // Channel features operations
   getMentionsWithOutcomesForChannel(
@@ -397,6 +398,11 @@ export function createDbActivities(db: Database.Database): DbActivities {
 
   const getVideoPublishDateStmt = db.prepare<[string]>(`
     SELECT published_at FROM videos WHERE id = ?
+  `);
+
+  const getMentionsByTickerStmt = db.prepare<[string]>(`
+    SELECT id, video_id, ticker, sentiment, confidence, reasoning, extracted_at, mention_date, prediction, price_target, timeframe
+    FROM mentions WHERE UPPER(ticker) = UPPER(?)
   `);
 
   // Prepared statements for prices (OHLCV)
@@ -889,6 +895,11 @@ export function createDbActivities(db: Database.Database): DbActivities {
       }
 
       return pending;
+    },
+
+    async getMentionsByTicker(ticker: string): Promise<Mention[]> {
+      const rows = getMentionsByTickerStmt.all(ticker) as MentionRow[];
+      return rows.map(mentionRowToMention);
     },
 
     // Channel features operations
