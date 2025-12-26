@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fetchDailyPrices, fetchPriceRange, fetchPriceRangeOHLCV } from '../../activities/tiingo.js';
+import { fetchDailyPrices, fetchPriceRange, fetchPriceRangeOHLCV, fetchWithRetry } from '../../activities/tiingo.js';
 
 // Mock the config module
 vi.mock('../../config/env.js', () => ({
@@ -183,6 +183,202 @@ describe('tiingo activities', () => {
       const prices = await fetchPriceRangeOHLCV('INVALID', '2024-12-15', '2024-12-15');
 
       expect(prices).toHaveLength(0);
+    });
+  });
+
+  describe('fetchWithRetry', () => {
+    it('succeeds on first attempt', async () => {
+      const tiingoResponse = [
+        {
+          date: '2024-12-15T00:00:00+00:00',
+          open: 150.00,
+          high: 152.50,
+          low: 149.50,
+          close: 151.25,
+          volume: 50000000,
+          adjOpen: 150.00,
+          adjHigh: 152.50,
+          adjLow: 149.50,
+          adjClose: 151.25,
+          adjVolume: 50000000,
+          divCash: 0,
+          splitFactor: 1,
+        },
+      ];
+
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: async () => tiingoResponse,
+      });
+
+      const prices = await fetchWithRetry('AAPL', '2024-12-15', '2024-12-15');
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(prices).toHaveLength(1);
+    });
+
+    it('retries on 429 rate limit and succeeds', async () => {
+      const tiingoResponse = [
+        {
+          date: '2024-12-15T00:00:00+00:00',
+          open: 150.00,
+          high: 152.50,
+          low: 149.50,
+          close: 151.25,
+          volume: 50000000,
+          adjOpen: 150.00,
+          adjHigh: 152.50,
+          adjLow: 149.50,
+          adjClose: 151.25,
+          adjVolume: 50000000,
+          divCash: 0,
+          splitFactor: 1,
+        },
+      ];
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 429,
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => tiingoResponse,
+        });
+
+      const prices = await fetchWithRetry('AAPL', '2024-12-15', '2024-12-15', 3, 10);
+
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(prices).toHaveLength(1);
+    });
+
+    it('retries on 5xx server errors and succeeds', async () => {
+      const tiingoResponse = [
+        {
+          date: '2024-12-15T00:00:00+00:00',
+          open: 150.00,
+          high: 152.50,
+          low: 149.50,
+          close: 151.25,
+          volume: 50000000,
+          adjOpen: 150.00,
+          adjHigh: 152.50,
+          adjLow: 149.50,
+          adjClose: 151.25,
+          adjVolume: 50000000,
+          divCash: 0,
+          splitFactor: 1,
+        },
+      ];
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 503,
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => tiingoResponse,
+        });
+
+      const prices = await fetchWithRetry('AAPL', '2024-12-15', '2024-12-15', 3, 10);
+
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(prices).toHaveLength(1);
+    });
+
+    it('retries on network error and succeeds', async () => {
+      const tiingoResponse = [
+        {
+          date: '2024-12-15T00:00:00+00:00',
+          open: 150.00,
+          high: 152.50,
+          low: 149.50,
+          close: 151.25,
+          volume: 50000000,
+          adjOpen: 150.00,
+          adjHigh: 152.50,
+          adjLow: 149.50,
+          adjClose: 151.25,
+          adjVolume: 50000000,
+          divCash: 0,
+          splitFactor: 1,
+        },
+      ];
+
+      mockFetch
+        .mockRejectedValueOnce(new Error('Network error'))
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => tiingoResponse,
+        });
+
+      const prices = await fetchWithRetry('AAPL', '2024-12-15', '2024-12-15', 3, 10);
+
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(prices).toHaveLength(1);
+    });
+
+    it('returns empty after max retries', async () => {
+      mockFetch.mockRejectedValue(new Error('Persistent error'));
+
+      const prices = await fetchWithRetry('AAPL', '2024-12-15', '2024-12-15', 2, 10);
+
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(prices).toHaveLength(0);
+    });
+
+    it('does not retry on 4xx errors (except 429)', async () => {
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 404,
+      });
+
+      const prices = await fetchWithRetry('INVALID', '2024-12-15', '2024-12-15', 3, 10);
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(prices).toHaveLength(0);
+    });
+
+    it('logs retry attempts', async () => {
+      const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const tiingoResponse = [
+        {
+          date: '2024-12-15T00:00:00+00:00',
+          open: 150.00,
+          high: 152.50,
+          low: 149.50,
+          close: 151.25,
+          volume: 50000000,
+          adjOpen: 150.00,
+          adjHigh: 152.50,
+          adjLow: 149.50,
+          adjClose: 151.25,
+          adjVolume: 50000000,
+          divCash: 0,
+          splitFactor: 1,
+        },
+      ];
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 429,
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => tiingoResponse,
+        });
+
+      await fetchWithRetry('AAPL', '2024-12-15', '2024-12-15', 3, 10);
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Retry'),
+        expect.anything()
+      );
+
+      consoleSpy.mockRestore();
     });
   });
 });
