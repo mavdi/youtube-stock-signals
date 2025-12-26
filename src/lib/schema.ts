@@ -70,6 +70,45 @@ export const outcomeSchema = z.object({
 });
 export type Outcome = z.infer<typeof outcomeSchema>;
 
+// Validation windows
+export const VALIDATION_WINDOWS = [7, 30, 90, 180] as const;
+export type ValidationWindow = (typeof VALIDATION_WINDOWS)[number];
+
+// Outcome status
+export type OutcomeStatus = 'validated' | 'delisted' | 'acquired' | 'missing_price';
+
+// New multi-window outcome schema
+export const outcomeV2Schema = z.object({
+  id: z.number().optional(),
+  mentionId: z.number(),
+  windowDays: z.number(),
+
+  // Prices (nullable for delisted/missing)
+  priceAtMention: z.number().nullable(),
+  priceAtWindow: z.number().nullable(),
+  spyAtMention: z.number().nullable(),
+  spyAtWindow: z.number().nullable(),
+
+  // Returns (as decimals, e.g., 0.05 = 5%)
+  tickerReturn: z.number().nullable(),
+  spyReturn: z.number().nullable(),
+  excessReturn: z.number().nullable(),
+
+  // Hit determination
+  hit: z.boolean(),
+  thresholdUsed: z.number(),
+
+  // Status
+  status: z.enum(['validated', 'delisted', 'acquired', 'missing_price']),
+
+  // Dates
+  mentionDate: z.string(),
+  windowDate: z.string(),
+  scoredAt: z.string().datetime(),
+});
+
+export type OutcomeV2 = z.infer<typeof outcomeV2Schema>;
+
 // Channel features schema
 export const channelFeaturesSchema = z.object({
   channelId: z.string().min(1),
