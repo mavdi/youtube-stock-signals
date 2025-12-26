@@ -4,6 +4,7 @@ import {
   mentionSchema,
   outcomeSchema,
   channelFeaturesSchema,
+  outcomeV2Schema,
 } from '../lib/schema.js';
 import type {
   Channel,
@@ -12,6 +13,8 @@ import type {
   Price,
   Outcome,
   ChannelFeatures,
+  OutcomeV2,
+  OutcomeStatus,
 } from '../lib/schema.js';
 
 // Define the snake_case versions used in the database
@@ -54,6 +57,25 @@ interface OutcomeRow {
   price_at_check: number;
   pct_change: number;
   correct: number;
+  scored_at: string;
+}
+
+interface OutcomeV2Row {
+  id: number;
+  mention_id: number;
+  window_days: number;
+  price_at_mention: number | null;
+  price_at_window: number | null;
+  spy_at_mention: number | null;
+  spy_at_window: number | null;
+  ticker_return: number | null;
+  spy_return: number | null;
+  excess_return: number | null;
+  hit: number;
+  threshold_used: number;
+  status: string;
+  mention_date: string;
+  window_date: string;
   scored_at: string;
 }
 
@@ -141,6 +163,27 @@ function outcomeRowToOutcome(row: OutcomeRow): Outcome {
     priceAtCheck: row.price_at_check,
     pctChange: row.pct_change,
     correct: row.correct === 1,
+    scoredAt: row.scored_at,
+  };
+}
+
+function outcomeV2RowToOutcomeV2(row: OutcomeV2Row): OutcomeV2 {
+  return {
+    id: row.id,
+    mentionId: row.mention_id,
+    windowDays: row.window_days,
+    priceAtMention: row.price_at_mention,
+    priceAtWindow: row.price_at_window,
+    spyAtMention: row.spy_at_mention,
+    spyAtWindow: row.spy_at_window,
+    tickerReturn: row.ticker_return,
+    spyReturn: row.spy_return,
+    excessReturn: row.excess_return,
+    hit: row.hit === 1,
+    thresholdUsed: row.threshold_used,
+    status: row.status as OutcomeStatus,
+    mentionDate: row.mention_date,
+    windowDate: row.window_date,
     scoredAt: row.scored_at,
   };
 }
