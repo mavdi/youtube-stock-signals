@@ -65,3 +65,23 @@ export function getValidatableWindows(
 
   return windows.filter(w => daysSince >= w);
 }
+
+export interface PricesWithBaseline {
+  ticker: WindowPrices;
+  baseline: WindowPrices;
+}
+
+export async function getPricesWithBaseline(
+  ticker: string,
+  baseDate: string,
+  windows: number[],
+  db: DbActivities,
+  baseline: string = 'SPY'
+): Promise<PricesWithBaseline> {
+  const [tickerPrices, baselinePrices] = await Promise.all([
+    getPricesAtWindows(ticker, baseDate, windows, db),
+    getPricesAtWindows(baseline, baseDate, windows, db),
+  ]);
+
+  return { ticker: tickerPrices, baseline: baselinePrices };
+}

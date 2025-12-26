@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getPriceAt, getPricesAtWindows, getValidatableWindows } from '../../lib/price-lookup.js';
+import { getPriceAt, getPricesAtWindows, getValidatableWindows, getPricesWithBaseline } from '../../lib/price-lookup.js';
 
 const mockDb = {
   getPrice: vi.fn(),
@@ -87,6 +87,51 @@ describe('price lookup API', () => {
       const windows = getValidatableWindows('2024-01-01', [7, 30, 90, 180], '2024-12-15');
 
       expect(windows).toEqual([7, 30, 90, 180]);
+    });
+  });
+
+  describe('getPricesWithBaseline', () => {
+    it('returns both ticker and baseline prices', async () => {
+      // Use mockImplementation to handle parallel calls properly
+      mockDb.getPrice.mockImplementation((ticker: string, date: string) => {
+        if (ticker === 'AAPL' && date === '2024-12-01') {
+          return Promise.resolve({ ticker: 'AAPL', date: '2024-12-01', adjClose: 150 });
+        }
+        if (ticker === 'AAPL' && date === '2024-12-08') {
+          return Promise.resolve({ ticker: 'AAPL', date: '2024-12-08', adjClose: 155 });
+        }
+        if (ticker === 'SPY' && date === '2024-12-01') {
+          return Promise.resolve({ ticker: 'SPY', date: '2024-12-01', adjClose: 500 });
+        }
+        if (ticker === 'SPY' && date === '2024-12-08') {
+          return Promise.resolve({ ticker: 'SPY', date: '2024-12-08', adjClose: 510 });
+        }
+        return Promise.resolve(null);
+      });
+
+      const result = await getPricesWithBaseline('AAPL', '2024-12-01', [0, 7], mockDb as any);
+
+      expect(result.ticker[0]?.price).toBe(150);
+      expect(result.ticker[7]?.price).toBe(155);
+      expect(result.baseline[0]?.price).toBe(500);
+      expect(result.baseline[7]?.price).toBe(510);
+    });
+
+    it('uses SPY as default baseline', async () => {
+      mockDb.getPrice.mockResolvedValue({ ticker: 'SPY', date: '2024-12-01', adjClose: 500 });
+
+      await getPricesWithBaseline('AAPL', '2024-12-01', [0], mockDb as any);
+
+      // Second call should be for SPY
+      expect(mockDb.getPrice).toHaveBeenNthCalledWith(2, 'SPY', '2024-12-01');
+    });
+
+    it('allows custom baseline ticker', async () => {
+      mockDb.getPrice.mockResolvedValue({ ticker: 'QQQ', date: '2024-12-01', adjClose: 400 });
+
+      await getPricesWithBaseline('AAPL', '2024-12-01', [0], mockDb as any, 'QQQ');
+
+      expect(mockDb.getPrice).toHaveBeenNthCalledWith(2, 'QQQ', '2024-12-01');
     });
   });
 });
