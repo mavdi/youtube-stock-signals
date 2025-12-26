@@ -115,6 +115,39 @@ const SCHEMA = `
     FOREIGN KEY (channel_id) REFERENCES channels(id) ON DELETE CASCADE
   );
 
+  -- Per-ticker daily aggregations
+  CREATE TABLE IF NOT EXISTS ticker_aggregations (
+    ticker TEXT NOT NULL,
+    date TEXT NOT NULL,
+
+    -- Volume metrics
+    mention_count_7d INTEGER NOT NULL DEFAULT 0,
+    mention_count_30d INTEGER NOT NULL DEFAULT 0,
+    mention_velocity_7d REAL,
+
+    -- Sentiment metrics
+    bullish_ratio_7d REAL,
+    bullish_ratio_30d REAL,
+
+    -- Confidence (raw average)
+    avg_confidence_7d REAL,
+    avg_confidence_30d REAL,
+
+    -- Confidence (weighted by channel accuracy)
+    weighted_avg_confidence_7d REAL,
+    weighted_avg_confidence_30d REAL,
+
+    -- Hit rates
+    hit_rate_7d REAL,
+    hit_rate_30d REAL,
+
+    -- Diversity metrics
+    unique_channels_7d INTEGER NOT NULL DEFAULT 0,
+    unique_channels_30d INTEGER NOT NULL DEFAULT 0,
+
+    PRIMARY KEY (ticker, date)
+  );
+
   -- Valid tickers from Tiingo API
   CREATE TABLE IF NOT EXISTS valid_tickers (
     ticker TEXT PRIMARY KEY,
@@ -143,6 +176,8 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_mentions_date ON mentions(mention_date);
   CREATE INDEX IF NOT EXISTS idx_prices_date ON prices(date);
   CREATE INDEX IF NOT EXISTS idx_channel_features_date ON channel_features(date);
+  CREATE INDEX IF NOT EXISTS idx_ticker_agg_date ON ticker_aggregations(date);
+  CREATE INDEX IF NOT EXISTS idx_ticker_agg_ticker ON ticker_aggregations(ticker);
   CREATE INDEX IF NOT EXISTS idx_valid_tickers_exchange ON valid_tickers(exchange);
   CREATE INDEX IF NOT EXISTS idx_valid_tickers_asset_type ON valid_tickers(asset_type);
   CREATE INDEX IF NOT EXISTS idx_unknown_tickers_resolved ON unknown_tickers(resolved);

@@ -37,6 +37,7 @@ describe('database setup', () => {
     expect(tableNames).toContain('prices');
     expect(tableNames).toContain('outcomes');
     expect(tableNames).toContain('channel_features');
+    expect(tableNames).toContain('ticker_aggregations');
   });
 
   it('creates videos table with correct columns', () => {
@@ -395,6 +396,66 @@ describe('database setup', () => {
       expect(columnNames).toContain('velocity_trend');
       expect(columnNames).toContain('accuracy_trend');
       expect(columnNames).toContain('avg_confidence_30d');
+    });
+  });
+
+  describe('ticker_aggregations table', () => {
+    it('should exist with correct schema', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare('PRAGMA table_info(ticker_aggregations)').all() as { name: string }[];
+      const columnNames = columns.map(c => c.name);
+
+      expect(columnNames).toContain('ticker');
+      expect(columnNames).toContain('date');
+      expect(columnNames).toContain('mention_count_7d');
+      expect(columnNames).toContain('mention_count_30d');
+      expect(columnNames).toContain('mention_velocity_7d');
+      expect(columnNames).toContain('bullish_ratio_7d');
+      expect(columnNames).toContain('bullish_ratio_30d');
+      expect(columnNames).toContain('avg_confidence_7d');
+      expect(columnNames).toContain('avg_confidence_30d');
+      expect(columnNames).toContain('weighted_avg_confidence_7d');
+      expect(columnNames).toContain('weighted_avg_confidence_30d');
+      expect(columnNames).toContain('hit_rate_7d');
+      expect(columnNames).toContain('hit_rate_30d');
+      expect(columnNames).toContain('unique_channels_7d');
+      expect(columnNames).toContain('unique_channels_30d');
+    });
+
+    it('should have composite primary key on ticker and date', () => {
+      db = createDatabase(TEST_DB_PATH);
+
+      // Insert first row
+      db.prepare(`
+        INSERT INTO ticker_aggregations (ticker, date, mention_count_7d, mention_count_30d, unique_channels_7d, unique_channels_30d)
+        VALUES ('AAPL', '2024-01-01', 5, 10, 2, 4)
+      `).run();
+
+      // Same ticker, different date should work
+      db.prepare(`
+        INSERT INTO ticker_aggregations (ticker, date, mention_count_7d, mention_count_30d, unique_channels_7d, unique_channels_30d)
+        VALUES ('AAPL', '2024-01-02', 6, 11, 3, 5)
+      `).run();
+
+      // Duplicate should fail
+      expect(() => {
+        db.prepare(`
+          INSERT INTO ticker_aggregations (ticker, date, mention_count_7d, mention_count_30d, unique_channels_7d, unique_channels_30d)
+          VALUES ('AAPL', '2024-01-01', 7, 12, 4, 6)
+        `).run();
+      }).toThrow();
+    });
+
+    it('should have indexes on date and ticker', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const indexes = db.prepare(`
+        SELECT name FROM sqlite_master
+        WHERE type='index' AND tbl_name='ticker_aggregations'
+      `).all();
+      const indexNames = indexes.map((i: any) => i.name);
+
+      expect(indexNames).toContain('idx_ticker_agg_date');
+      expect(indexNames).toContain('idx_ticker_agg_ticker');
     });
   });
 });
