@@ -4,6 +4,7 @@ import {
   calculateSmoothedAccuracy,
   calculateVelocityMetrics,
   calculateAccuracyTrend,
+  calculateWeightedConfidence,
   type SmoothedAccuracy
 } from '../lib/aggregations.js';
 import { addDays } from '../lib/scoring.js';
@@ -371,5 +372,68 @@ export async function calculateChannelFeatures(
     sentimentRatio7d: mentionStats7d.bullishRatio,
     uniqueTickers7d: mentionStats7d.uniqueTickers,
     uniqueTickers30d: mentionStats30d.uniqueTickers,
+  };
+}
+
+interface TickerStats {
+  avgConfidence: number | null;
+  bullishRatio: number | null;
+  uniqueChannels: number;
+}
+
+function calculateTickerStats(mentions: TickerMentionWithAccuracy[]): TickerStats {
+  if (mentions.length === 0) {
+    return { avgConfidence: null, bullishRatio: null, uniqueChannels: 0 };
+  }
+
+  const avgConfidence = mentions.reduce((sum, m) => sum + m.confidence, 0) / mentions.length;
+  const bullishCount = mentions.filter(m => m.sentiment === 'bullish').length;
+  const bullishRatio = bullishCount / mentions.length;
+  const uniqueChannels = new Set(mentions.map(m => m.channelId)).size;
+
+  return { avgConfidence, bullishRatio, uniqueChannels };
+}
+
+/**
+ * Calculate all ticker aggregation metrics for a given date.
+ */
+export async function calculateTickerAggregation(
+  ticker: string,
+  date: string
+): Promise<TickerAggregationRow> {
+  // Get mentions with channel accuracy for 7d and 30d
+  const mentions7d = await getTickerMentionsWithChannelAccuracy(ticker, date, 7, 30);
+  const mentions30d = await getTickerMentionsWithChannelAccuracy(ticker, date, 30, 30);
+
+  // Calculate basic stats
+  const stats7d = calculateTickerStats(mentions7d);
+  const stats30d = calculateTickerStats(mentions30d);
+
+  // Calculate weighted confidence
+  const mentionsForWeighting7d = mentions7d.map(m => ({
+    confidence: m.confidence,
+    channelAccuracy: m.channelAccuracy,
+  }));
+  const mentionsForWeighting30d = mentions30d.map(m => ({
+    confidence: m.confidence,
+    channelAccuracy: m.channelAccuracy,
+  }));
+
+  return {
+    ticker,
+    date,
+    mentionCount7d: mentions7d.length,
+    mentionCount30d: mentions30d.length,
+    mentionVelocity7d: mentions7d.length / 7,
+    bullishRatio7d: stats7d.bullishRatio,
+    bullishRatio30d: stats30d.bullishRatio,
+    avgConfidence7d: stats7d.avgConfidence,
+    avgConfidence30d: stats30d.avgConfidence,
+    weightedAvgConfidence7d: calculateWeightedConfidence(mentionsForWeighting7d),
+    weightedAvgConfidence30d: calculateWeightedConfidence(mentionsForWeighting30d),
+    hitRate7d: null, // Would need ticker-level outcomes
+    hitRate30d: null,
+    uniqueChannels7d: stats7d.uniqueChannels,
+    uniqueChannels30d: stats30d.uniqueChannels,
   };
 }

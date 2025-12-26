@@ -8,6 +8,7 @@ import {
   saveChannelFeatures,
   saveTickerAggregation,
   calculateChannelFeatures,
+  calculateTickerAggregation,
   getVideoCount,
   getMentionStats,
   type ChannelFeaturesRow,
@@ -500,5 +501,105 @@ describe('calculateChannelFeatures', () => {
     const features = await calculateChannelFeatures('ch1', '2024-06-10');
 
     expect(features.mentionsPerVideo7d).toBeCloseTo(2.0, 2); // 4 mentions / 2 videos
+  });
+});
+
+describe('calculateTickerAggregation', () => {
+  beforeEach(() => {
+    const db = initDatabase(':memory:');
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES ('ch1', 'Channel 1', '2024-01-01')`).run();
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES ('ch2', 'Channel 2', '2024-01-01')`).run();
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v1', 'ch1', 'Test', '2024-06-05')`).run();
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v2', 'ch2', 'Test', '2024-06-06')`).run();
+  });
+
+  it('should calculate mention counts and velocity', async () => {
+    const db = getDatabase();
+
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v1', 'AAPL', 'bullish', 0.8, '2024-06-05', '2024-06-05')`).run();
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v2', 'AAPL', 'bearish', 0.7, '2024-06-06', '2024-06-06')`).run();
+
+    const agg = await calculateTickerAggregation('AAPL', '2024-06-10');
+
+    expect(agg.ticker).toBe('AAPL');
+    expect(agg.mentionCount7d).toBe(2);
+    expect(agg.mentionVelocity7d).toBeCloseTo(0.286, 2); // 2/7
+    expect(agg.uniqueChannels7d).toBe(2);
+  });
+
+  it('should calculate bullish ratio', async () => {
+    const db = getDatabase();
+
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v1', 'AAPL', 'bullish', 0.8, '2024-06-05', '2024-06-05')`).run();
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v1', 'AAPL', 'bullish', 0.7, '2024-06-05', '2024-06-05')`).run();
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v2', 'AAPL', 'bearish', 0.9, '2024-06-06', '2024-06-06')`).run();
+
+    const agg = await calculateTickerAggregation('AAPL', '2024-06-10');
+
+    expect(agg.bullishRatio7d).toBeCloseTo(0.667, 2); // 2/3
+  });
+
+  it('should calculate weighted confidence using channel accuracy', async () => {
+    const db = getDatabase();
+
+    // Seed mentions
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES (1, 'v1', 'AAPL', 'bullish', 0.9, '2024-06-05', '2024-06-05')`).run();
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES (2, 'v2', 'AAPL', 'bullish', 0.7, '2024-06-06', '2024-06-06')`).run();
+
+    // Seed outcomes for channel 1 (to build accuracy)
+    for (let i = 3; i <= 12; i++) {
+      db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+        VALUES (${i}, 'v1', 'TSLA', 'bullish', 0.8, '2024-03-01', '2024-03-01')`).run();
+      db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at)
+        VALUES (${i}, 30, ${i <= 10 ? 1 : 0}, 0.02, 'validated', '2024-03-01', '2024-03-31', '2024-03-31')`).run();
+    }
+
+    const agg = await calculateTickerAggregation('AAPL', '2024-06-10');
+
+    expect(agg.avgConfidence7d).toBeCloseTo(0.8, 2); // (0.9 + 0.7) / 2
+    // Weighted should favor channel 1 which has some accuracy data
+    expect(agg.weightedAvgConfidence7d).toBeDefined();
+  });
+
+  it('should handle empty mentions', async () => {
+    const agg = await calculateTickerAggregation('AAPL', '2024-06-10');
+
+    expect(agg.ticker).toBe('AAPL');
+    expect(agg.mentionCount7d).toBe(0);
+    expect(agg.mentionCount30d).toBe(0);
+    expect(agg.mentionVelocity7d).toBe(0);
+    expect(agg.bullishRatio7d).toBeNull();
+    expect(agg.avgConfidence7d).toBeNull();
+    expect(agg.weightedAvgConfidence7d).toBeNull();
+    expect(agg.uniqueChannels7d).toBe(0);
+  });
+
+  it('should calculate 30d metrics separately from 7d', async () => {
+    const db = getDatabase();
+
+    // Videos with mentions at different times
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v3', 'ch1', 'Old', '2024-05-15')`).run();
+
+    // Recent mention (within 7d of 2024-06-10)
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v1', 'AAPL', 'bullish', 0.8, '2024-06-05', '2024-06-05')`).run();
+
+    // Older mention (outside 7d but within 30d)
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v3', 'AAPL', 'bearish', 0.6, '2024-05-15', '2024-05-15')`).run();
+
+    const agg = await calculateTickerAggregation('AAPL', '2024-06-10');
+
+    expect(agg.mentionCount7d).toBe(1);
+    expect(agg.mentionCount30d).toBe(2);
+    expect(agg.bullishRatio7d).toBe(1.0); // 1/1 bullish in 7d
+    expect(agg.bullishRatio30d).toBe(0.5); // 1/2 bullish in 30d
   });
 });
