@@ -237,6 +237,14 @@ export interface ChannelMetadataInput {
   description: string | null;
 }
 
+export interface PendingMention {
+  mentionId: number;
+  ticker: string;
+  sentiment: 'bullish' | 'bearish';
+  mentionDate: string;
+  scoredWindows: number[];
+}
+
 export interface DbActivities {
   // Channel operations
   upsertChannel(channel: Channel): Promise<void>;
@@ -278,6 +286,7 @@ export interface DbActivities {
   saveOutcomesV2(outcomes: Omit<OutcomeV2, 'id'>[]): Promise<void>;
   getOutcomesForMention(mentionId: number): Promise<OutcomeV2[]>;
   getScoredWindowsForMention(mentionId: number): Promise<number[]>;
+  getMentionsWithPendingValidation(today: string): Promise<PendingMention[]>;
 
   // Channel features operations
   getMentionsWithOutcomesForChannel(
@@ -824,6 +833,62 @@ export function createDbActivities(db: Database.Database): DbActivities {
     async getScoredWindowsForMention(mentionId: number): Promise<number[]> {
       const rows = getScoredWindowsForMentionStmt.all(mentionId) as { window_days: number }[];
       return rows.map(r => r.window_days);
+    },
+
+    async getMentionsWithPendingValidation(today: string): Promise<PendingMention[]> {
+      const VALIDATION_WINDOWS = [7, 30, 90, 180];
+
+      // Get all mentions with their scored windows
+      const rows = db.prepare(`
+        SELECT
+          m.id as mention_id,
+          m.ticker,
+          m.sentiment,
+          m.mention_date,
+          GROUP_CONCAT(o.window_days) as scored_windows
+        FROM mentions m
+        LEFT JOIN outcomes o ON m.id = o.mention_id
+        WHERE m.mention_date IS NOT NULL
+        GROUP BY m.id
+      `).all() as {
+        mention_id: number;
+        ticker: string;
+        sentiment: 'bullish' | 'bearish';
+        mention_date: string;
+        scored_windows: string | null;
+      }[];
+
+      const pending: PendingMention[] = [];
+      const todayDate = new Date(today);
+
+      for (const row of rows) {
+        const mentionDate = new Date(row.mention_date);
+        const daysSince = Math.floor(
+          (todayDate.getTime() - mentionDate.getTime()) / (1000 * 60 * 60 * 24)
+        );
+
+        const scoredWindows: number[] = row.scored_windows
+          ? row.scored_windows.split(',').map(Number)
+          : [];
+
+        // Which windows are mature?
+        const matureWindows = VALIDATION_WINDOWS.filter(w => daysSince >= w);
+
+        // Are any mature windows unscored?
+        const unscoredMature = matureWindows.filter(w => !scoredWindows.includes(w));
+
+        if (unscoredMature.length > 0) {
+          pending.push({
+            mentionId: row.mention_id,
+            ticker: row.ticker,
+            sentiment: row.sentiment,
+            mentionDate: row.mention_date,
+            scoredWindows,
+          });
+        }
+      }
+
+      return pending;
     },
 
     // Channel features operations

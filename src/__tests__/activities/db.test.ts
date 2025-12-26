@@ -1002,4 +1002,106 @@ describe('database activities', () => {
       expect(scoredWindows.sort((a, b) => a - b)).toEqual([7, 30]);
     });
   });
+
+  describe('getMentionsWithPendingValidation', () => {
+    it('returns mentions with unscored mature windows', async () => {
+      // Setup: channel, video, mention from 40 days ago
+      await activities.upsertChannel({
+        id: 'ch-pending',
+        name: 'Pending Test Channel',
+        addedAt: new Date().toISOString(),
+      });
+      await activities.saveVideo({
+        id: 'v-pending',
+        channelId: 'ch-pending',
+        title: 'Old Video',
+        publishedAt: '2024-11-01T12:00:00Z', // ~40+ days before Dec 15
+        transcript: 'test',
+        processedAt: null,
+      });
+      const mentionId = await activities.saveMention({
+        videoId: 'v-pending',
+        ticker: 'TSLA',
+        sentiment: 'bullish',
+        confidence: 0.85,
+        extractedAt: new Date().toISOString(),
+        mentionDate: '2024-11-01',
+      });
+
+      // Query as of Dec 15 - 7d and 30d should be mature
+      const pending = await activities.getMentionsWithPendingValidation('2024-12-15');
+
+      const tslaMention = pending.find(p => p.mentionId === mentionId);
+      expect(tslaMention).toBeDefined();
+      expect(tslaMention?.ticker).toBe('TSLA');
+      expect(tslaMention?.sentiment).toBe('bullish');
+      expect(tslaMention?.mentionDate).toBe('2024-11-01');
+    });
+
+    it('excludes mentions with all windows scored', async () => {
+      await activities.upsertChannel({
+        id: 'ch-scored',
+        name: 'Scored Test Channel',
+        addedAt: new Date().toISOString(),
+      });
+      await activities.saveVideo({
+        id: 'v-scored',
+        channelId: 'ch-scored',
+        title: 'Scored Video',
+        publishedAt: '2024-11-01T12:00:00Z',
+        transcript: 'test',
+        processedAt: null,
+      });
+      const mentionId = await activities.saveMention({
+        videoId: 'v-scored',
+        ticker: 'AMD',
+        sentiment: 'bearish',
+        confidence: 0.7,
+        extractedAt: new Date().toISOString(),
+        mentionDate: '2024-11-01',
+      });
+
+      // Score all mature windows (7 and 30)
+      await activities.saveOutcomesV2([
+        { mentionId, windowDays: 7, priceAtMention: 100, priceAtWindow: 95, spyAtMention: 500, spyAtWindow: 510, tickerReturn: -0.05, spyReturn: 0.02, excessReturn: -0.07, hit: true, thresholdUsed: 0.0125, status: 'validated', mentionDate: '2024-11-01', windowDate: '2024-11-08', scoredAt: new Date().toISOString() },
+        { mentionId, windowDays: 30, priceAtMention: 100, priceAtWindow: 90, spyAtMention: 500, spyAtWindow: 515, tickerReturn: -0.10, spyReturn: 0.03, excessReturn: -0.13, hit: true, thresholdUsed: 0.026, status: 'validated', mentionDate: '2024-11-01', windowDate: '2024-12-01', scoredAt: new Date().toISOString() },
+      ]);
+
+      // Query as of Dec 15 - AMD should be excluded (all mature windows scored)
+      const pending = await activities.getMentionsWithPendingValidation('2024-12-15');
+
+      const amdMention = pending.find(p => p.mentionId === mentionId);
+      expect(amdMention).toBeUndefined();
+    });
+
+    it('excludes recent mentions with no mature windows', async () => {
+      await activities.upsertChannel({
+        id: 'ch-recent',
+        name: 'Recent Test Channel',
+        addedAt: new Date().toISOString(),
+      });
+      await activities.saveVideo({
+        id: 'v-recent',
+        channelId: 'ch-recent',
+        title: 'Recent Video',
+        publishedAt: '2024-12-14T12:00:00Z', // 1 day before query date
+        transcript: 'test',
+        processedAt: null,
+      });
+      const mentionId = await activities.saveMention({
+        videoId: 'v-recent',
+        ticker: 'META',
+        sentiment: 'bullish',
+        confidence: 0.9,
+        extractedAt: new Date().toISOString(),
+        mentionDate: '2024-12-14',
+      });
+
+      // Query as of Dec 15 - no windows mature yet
+      const pending = await activities.getMentionsWithPendingValidation('2024-12-15');
+
+      const metaMention = pending.find(p => p.mentionId === mentionId);
+      expect(metaMention).toBeUndefined();
+    });
+  });
 });
