@@ -6,7 +6,9 @@ import {
   getActiveTickers,
   getTickerMentionsWithChannelAccuracy,
   saveChannelFeatures,
-  type ChannelFeaturesRow
+  saveTickerAggregation,
+  type ChannelFeaturesRow,
+  type TickerAggregationRow
 } from '../../activities/aggregations.js';
 
 describe('getChannelAccuracy', () => {
@@ -258,5 +260,74 @@ describe('saveChannelFeatures', () => {
     const rows = db.prepare('SELECT * FROM channel_features WHERE channel_id = ?').all('ch1');
     expect(rows.length).toBe(1);
     expect((rows[0] as any).accuracy_7d).toBeCloseTo(0.80, 2);
+  });
+});
+
+describe('saveTickerAggregation', () => {
+  beforeEach(() => {
+    initDatabase(':memory:');
+  });
+
+  it('should insert new ticker aggregation', async () => {
+    const agg: TickerAggregationRow = {
+      ticker: 'AAPL',
+      date: '2024-06-15',
+      mentionCount7d: 5,
+      mentionCount30d: 20,
+      mentionVelocity7d: 0.714,
+      bullishRatio7d: 0.8,
+      bullishRatio30d: 0.7,
+      avgConfidence7d: 0.85,
+      avgConfidence30d: 0.80,
+      weightedAvgConfidence7d: 0.82,
+      weightedAvgConfidence30d: 0.78,
+      hitRate7d: 0.6,
+      hitRate30d: 0.55,
+      uniqueChannels7d: 3,
+      uniqueChannels30d: 8,
+    };
+
+    await saveTickerAggregation(agg);
+
+    const db = getDatabase();
+    const row = db.prepare('SELECT * FROM ticker_aggregations WHERE ticker = ? AND date = ?').get('AAPL', '2024-06-15') as any;
+
+    expect(row.mention_count_7d).toBe(5);
+    expect(row.bullish_ratio_7d).toBeCloseTo(0.8, 2);
+    expect(row.weighted_avg_confidence_7d).toBeCloseTo(0.82, 2);
+  });
+
+  it('should upsert on conflict', async () => {
+    const agg1: TickerAggregationRow = {
+      ticker: 'AAPL',
+      date: '2024-06-15',
+      mentionCount7d: 5,
+      mentionCount30d: 20,
+      mentionVelocity7d: 0.714,
+      bullishRatio7d: 0.8,
+      bullishRatio30d: 0.7,
+      avgConfidence7d: 0.85,
+      avgConfidence30d: 0.80,
+      weightedAvgConfidence7d: null,
+      weightedAvgConfidence30d: null,
+      hitRate7d: null,
+      hitRate30d: null,
+      uniqueChannels7d: 3,
+      uniqueChannels30d: 8,
+    };
+
+    await saveTickerAggregation(agg1);
+
+    const agg2: TickerAggregationRow = {
+      ...agg1,
+      mentionCount7d: 10, // Updated
+    };
+
+    await saveTickerAggregation(agg2);
+
+    const db = getDatabase();
+    const rows = db.prepare('SELECT * FROM ticker_aggregations WHERE ticker = ?').all('AAPL');
+    expect(rows.length).toBe(1);
+    expect((rows[0] as any).mention_count_7d).toBe(10);
   });
 });

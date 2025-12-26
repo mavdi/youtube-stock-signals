@@ -147,6 +147,24 @@ export interface ChannelFeaturesRow {
   uniqueTickers30d: number;
 }
 
+export interface TickerAggregationRow {
+  ticker: string;
+  date: string;
+  mentionCount7d: number;
+  mentionCount30d: number;
+  mentionVelocity7d: number | null;
+  bullishRatio7d: number | null;
+  bullishRatio30d: number | null;
+  avgConfidence7d: number | null;
+  avgConfidence30d: number | null;
+  weightedAvgConfidence7d: number | null;
+  weightedAvgConfidence30d: number | null;
+  hitRate7d: number | null;
+  hitRate30d: number | null;
+  uniqueChannels7d: number;
+  uniqueChannels30d: number;
+}
+
 /**
  * Save channel features snapshot.
  */
@@ -196,5 +214,47 @@ export async function saveChannelFeatures(features: ChannelFeaturesRow): Promise
     features.confidenceAccuracyCorr30d, features.accuracyStddev30d,
     features.sentimentRatio7d,
     features.uniqueTickers7d, features.uniqueTickers30d
+  );
+}
+
+/**
+ * Save ticker aggregation snapshot.
+ */
+export async function saveTickerAggregation(agg: TickerAggregationRow): Promise<void> {
+  const db = getDatabase();
+
+  db.prepare(`
+    INSERT INTO ticker_aggregations (
+      ticker, date,
+      mention_count_7d, mention_count_30d, mention_velocity_7d,
+      bullish_ratio_7d, bullish_ratio_30d,
+      avg_confidence_7d, avg_confidence_30d,
+      weighted_avg_confidence_7d, weighted_avg_confidence_30d,
+      hit_rate_7d, hit_rate_30d,
+      unique_channels_7d, unique_channels_30d
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(ticker, date) DO UPDATE SET
+      mention_count_7d = excluded.mention_count_7d,
+      mention_count_30d = excluded.mention_count_30d,
+      mention_velocity_7d = excluded.mention_velocity_7d,
+      bullish_ratio_7d = excluded.bullish_ratio_7d,
+      bullish_ratio_30d = excluded.bullish_ratio_30d,
+      avg_confidence_7d = excluded.avg_confidence_7d,
+      avg_confidence_30d = excluded.avg_confidence_30d,
+      weighted_avg_confidence_7d = excluded.weighted_avg_confidence_7d,
+      weighted_avg_confidence_30d = excluded.weighted_avg_confidence_30d,
+      hit_rate_7d = excluded.hit_rate_7d,
+      hit_rate_30d = excluded.hit_rate_30d,
+      unique_channels_7d = excluded.unique_channels_7d,
+      unique_channels_30d = excluded.unique_channels_30d
+  `).run(
+    agg.ticker, agg.date,
+    agg.mentionCount7d, agg.mentionCount30d, agg.mentionVelocity7d,
+    agg.bullishRatio7d, agg.bullishRatio30d,
+    agg.avgConfidence7d, agg.avgConfidence30d,
+    agg.weightedAvgConfidence7d, agg.weightedAvgConfidence30d,
+    agg.hitRate7d, agg.hitRate30d,
+    agg.uniqueChannels7d, agg.uniqueChannels30d
   );
 }
