@@ -1,0 +1,47 @@
+// src/activities/aggregations.ts
+import { getDatabase } from '../lib/db.js';
+import { calculateSmoothedAccuracy, type SmoothedAccuracy } from '../lib/aggregations.js';
+
+export interface AccuracyResult {
+  total: number;
+  hits: number;
+  hitRate: SmoothedAccuracy;
+}
+
+/**
+ * Get channel accuracy for a specific window with maturity filter.
+ *
+ * CRITICAL: Only includes outcomes that were KNOWN (mature) by the snapshot date.
+ * An outcome is mature when: mention_date + window_days <= snapshot_date
+ */
+export async function getChannelAccuracy(
+  channelId: string,
+  snapshotDate: string,
+  windowDays: number,
+  populationMean: number = 0.5
+): Promise<AccuracyResult> {
+  const db = getDatabase();
+
+  const result = db.prepare(`
+    SELECT
+      COUNT(*) as total,
+      SUM(o.hit) as hits
+    FROM outcomes o
+    JOIN mentions m ON o.mention_id = m.id
+    JOIN videos v ON m.video_id = v.id
+    WHERE v.channel_id = ?
+      AND o.window_days = ?
+      AND o.mention_date <= ?
+      -- CRITICAL: Only include outcomes that were KNOWN by snapshot date
+      AND date(o.mention_date, '+' || o.window_days || ' days') <= ?
+  `).get(channelId, windowDays, snapshotDate, snapshotDate) as { total: number; hits: number | null };
+
+  const total = result.total ?? 0;
+  const hits = result.hits ?? 0;
+
+  return {
+    total,
+    hits,
+    hitRate: calculateSmoothedAccuracy(hits, total, populationMean),
+  };
+}
