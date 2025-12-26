@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { lookupValidTicker, upsertValidTickers, logUnknownTicker, getUnknownTickers, normalizeTicker, NormalizeResult, resolveUnknownTicker } from '../../activities/tickers';
+import { lookupValidTicker, upsertValidTickers, logUnknownTicker, getUnknownTickers, normalizeTicker, NormalizeResult, resolveUnknownTicker, detectDelistedTickers } from '../../activities/tickers';
 import { getDatabase, initDatabase } from '../../lib/db';
+import { createDbActivities } from '../../activities/db';
 
 describe('tickers activity', () => {
   beforeEach(() => {
@@ -278,6 +279,85 @@ describe('tickers activity', () => {
       const result = db.prepare('SELECT occurrences FROM unknown_tickers WHERE ticker = ?').get('OLDTICKER') as any;
       // Occurrences should not increase for resolved ticker
       expect(result.occurrences).toBe(1);
+    });
+  });
+
+  describe('detectDelistedTickers', () => {
+    let db: ReturnType<typeof getDatabase>;
+    let dbActivities: ReturnType<typeof createDbActivities>;
+
+    beforeEach(async () => {
+      initDatabase(':memory:');
+      db = getDatabase();
+      dbActivities = createDbActivities(db);
+
+      // Seed valid_tickers with one active and one delisted
+      db.exec(`
+        INSERT INTO valid_tickers (ticker, name, exchange, asset_type, start_date, end_date, fetched_at)
+        VALUES
+          ('AAPL', 'Apple Inc', 'NASDAQ', 'Stock', '2000-01-01', NULL, '2024-12-15T00:00:00.000Z'),
+          ('DELE', 'Delisted Corp', 'NYSE', 'Stock', '2015-01-01', '2024-06-15', '2024-12-15T00:00:00.000Z')
+      `);
+
+      // Seed mentions for both
+      await dbActivities.upsertChannel({
+        id: 'UC123',
+        name: 'Test Channel',
+        addedAt: new Date().toISOString(),
+      });
+      await dbActivities.saveVideo({
+        id: 'vid1',
+        channelId: 'UC123',
+        title: 'Test',
+        publishedAt: '2024-01-15T00:00:00.000Z',
+        transcript: 'test',
+        processedAt: null,
+      });
+      await dbActivities.saveMention({
+        videoId: 'vid1',
+        ticker: 'AAPL',
+        sentiment: 'bullish',
+        confidence: 0.8,
+        extractedAt: new Date().toISOString(),
+      });
+      await dbActivities.saveMention({
+        videoId: 'vid1',
+        ticker: 'DELE',
+        sentiment: 'bearish',
+        confidence: 0.7,
+        extractedAt: new Date().toISOString(),
+      });
+    });
+
+    it('detects tickers with end_date before today', async () => {
+      const delisted = await detectDelistedTickers(db, '2024-12-15');
+
+      expect(delisted).toHaveLength(1);
+      expect(delisted[0].ticker).toBe('DELE');
+      expect(delisted[0].endDate).toBe('2024-06-15');
+    });
+
+    it('returns empty array when no delisted tickers', async () => {
+      // Remove the delisted ticker
+      db.exec(`DELETE FROM valid_tickers WHERE ticker = 'DELE'`);
+      db.exec(`DELETE FROM mentions WHERE ticker = 'DELE'`);
+
+      const delisted = await detectDelistedTickers(db, '2024-12-15');
+
+      expect(delisted).toHaveLength(0);
+    });
+
+    it('only includes tickers that have mentions', async () => {
+      // Add another delisted ticker without mentions
+      db.exec(`
+        INSERT INTO valid_tickers (ticker, name, exchange, asset_type, start_date, end_date, fetched_at)
+        VALUES ('GONE', 'Gone Corp', 'NYSE', 'Stock', '2010-01-01', '2023-01-01', '2024-12-15T00:00:00.000Z')
+      `);
+
+      const delisted = await detectDelistedTickers(db, '2024-12-15');
+
+      expect(delisted).toHaveLength(1);
+      expect(delisted[0].ticker).toBe('DELE');
     });
   });
 });

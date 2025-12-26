@@ -1,3 +1,4 @@
+import Database from 'better-sqlite3';
 import { getDatabase } from '../lib/db';
 import { applyAlias } from '../config/ticker-aliases';
 
@@ -214,4 +215,35 @@ export async function normalizeTicker(ticker: string): Promise<NormalizeResult> 
     isEquity,
     exchange: tickerInfo.exchange ?? undefined,
   };
+}
+
+export interface DelistingInfo {
+  ticker: string;
+  endDate: string;
+}
+
+/**
+ * Detect delisted tickers from the valid_tickers table.
+ * Only returns tickers that have mentions in the mentions table.
+ *
+ * @param db - The database instance
+ * @param today - The date to check against (YYYY-MM-DD format)
+ * @returns List of delisted ticker info (ticker, end_date)
+ */
+export async function detectDelistedTickers(
+  db: Database.Database,
+  today: string
+): Promise<DelistingInfo[]> {
+  const stmt = db.prepare(`
+    SELECT DISTINCT
+      m.ticker,
+      v.end_date as endDate
+    FROM mentions m
+    INNER JOIN valid_tickers v ON UPPER(m.ticker) = UPPER(v.ticker)
+    WHERE v.end_date IS NOT NULL
+      AND v.end_date < ?
+  `);
+
+  const rows = stmt.all(today) as DelistingInfo[];
+  return rows;
 }
