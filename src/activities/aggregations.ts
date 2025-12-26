@@ -9,6 +9,24 @@ import {
 } from '../lib/aggregations.js';
 import { addDays } from '../lib/scoring.js';
 
+export interface ChannelInfo {
+  id: string;
+  name: string;
+}
+
+/**
+ * Get all channels from the database.
+ */
+export async function getAllChannels(): Promise<ChannelInfo[]> {
+  const db = getDatabase();
+
+  const rows = db.prepare(`
+    SELECT id, name FROM channels ORDER BY added_at
+  `).all() as ChannelInfo[];
+
+  return rows;
+}
+
 export interface AccuracyResult {
   total: number;
   hits: number;

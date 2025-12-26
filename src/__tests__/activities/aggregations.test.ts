@@ -11,6 +11,7 @@ import {
   calculateTickerAggregation,
   getVideoCount,
   getMentionStats,
+  getAllChannels,
   type ChannelFeaturesRow,
   type TickerAggregationRow
 } from '../../activities/aggregations.js';
@@ -601,5 +602,28 @@ describe('calculateTickerAggregation', () => {
     expect(agg.mentionCount30d).toBe(2);
     expect(agg.bullishRatio7d).toBe(1.0); // 1/1 bullish in 7d
     expect(agg.bullishRatio30d).toBe(0.5); // 1/2 bullish in 30d
+  });
+});
+
+describe('getAllChannels', () => {
+  beforeEach(() => {
+    initDatabase(':memory:');
+  });
+
+  it('should return all channels', async () => {
+    const db = getDatabase();
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES ('ch1', 'Channel 1', '2024-01-01')`).run();
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES ('ch2', 'Channel 2', '2024-01-02')`).run();
+
+    const channels = await getAllChannels();
+
+    expect(channels.length).toBe(2);
+    expect(channels[0].id).toBe('ch1');
+    expect(channels[0].name).toBe('Channel 1');
+  });
+
+  it('should return empty array when no channels', async () => {
+    const channels = await getAllChannels();
+    expect(channels).toEqual([]);
   });
 });
