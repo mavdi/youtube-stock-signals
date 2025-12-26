@@ -269,9 +269,15 @@ export interface DbActivities {
   getLatestPriceDate(ticker: string): Promise<string | null>;
   getDistinctMentionTickers(): Promise<string[]>;
 
-  // Outcome operations
+  // Outcome operations (legacy - V1)
   saveOutcome(outcome: Outcome): Promise<void>;
   getOutcome(mentionId: number): Promise<Outcome | null>;
+
+  // OutcomeV2 operations (multi-window validation)
+  saveOutcomeV2(outcome: Omit<OutcomeV2, 'id'>): Promise<number>;
+  saveOutcomesV2(outcomes: Omit<OutcomeV2, 'id'>[]): Promise<void>;
+  getOutcomesForMention(mentionId: number): Promise<OutcomeV2[]>;
+  getScoredWindowsForMention(mentionId: number): Promise<number[]>;
 
   // Channel features operations
   getMentionsWithOutcomesForChannel(
@@ -431,26 +437,49 @@ export function createDbActivities(db: Database.Database): DbActivities {
     SELECT DISTINCT ticker FROM mentions
   `);
 
-  // Prepared statements for outcomes
-  const saveOutcomeStmt = db.prepare(`
-    INSERT INTO outcomes (mention_id, price_at_video, price_at_check, pct_change, correct, scored_at)
-    VALUES (@mentionId, @priceAtVideo, @priceAtCheck, @pctChange, @correct, @scoredAt)
-    ON CONFLICT(mention_id) DO UPDATE SET
-      price_at_video = @priceAtVideo,
-      price_at_check = @priceAtCheck,
-      pct_change = @pctChange,
-      correct = @correct,
+  // Prepared statements for OutcomeV2 (multi-window validation)
+  const saveOutcomeV2Stmt = db.prepare(`
+    INSERT INTO outcomes (
+      mention_id, window_days,
+      price_at_mention, price_at_window,
+      spy_at_mention, spy_at_window,
+      ticker_return, spy_return, excess_return,
+      hit, threshold_used, status,
+      mention_date, window_date, scored_at
+    )
+    VALUES (
+      @mentionId, @windowDays,
+      @priceAtMention, @priceAtWindow,
+      @spyAtMention, @spyAtWindow,
+      @tickerReturn, @spyReturn, @excessReturn,
+      @hit, @thresholdUsed, @status,
+      @mentionDate, @windowDate, @scoredAt
+    )
+    ON CONFLICT(mention_id, window_days) DO UPDATE SET
+      price_at_mention = @priceAtMention,
+      price_at_window = @priceAtWindow,
+      spy_at_mention = @spyAtMention,
+      spy_at_window = @spyAtWindow,
+      ticker_return = @tickerReturn,
+      spy_return = @spyReturn,
+      excess_return = @excessReturn,
+      hit = @hit,
+      threshold_used = @thresholdUsed,
+      status = @status,
       scored_at = @scoredAt
   `);
 
-  const getOutcomeStmt = db.prepare<[number]>(`
-    SELECT mention_id, price_at_video, price_at_check, pct_change, correct, scored_at
-    FROM outcomes WHERE mention_id = ?
+  const getOutcomesForMentionStmt = db.prepare<[number]>(`
+    SELECT * FROM outcomes WHERE mention_id = ? ORDER BY window_days
+  `);
+
+  const getScoredWindowsForMentionStmt = db.prepare<[number]>(`
+    SELECT window_days FROM outcomes WHERE mention_id = ?
   `);
 
   // Prepared statements for feature building
   const getMentionsWithOutcomesForChannelStmt = db.prepare<[string, string, string]>(`
-    SELECT m.*, o.correct
+    SELECT m.*, o.hit as correct
     FROM mentions m
     JOIN videos v ON m.video_id = v.id
     LEFT JOIN outcomes o ON m.id = o.mention_id
@@ -699,22 +728,102 @@ export function createDbActivities(db: Database.Database): DbActivities {
       return rows.map(r => r.ticker);
     },
 
-    // Outcome operations
+    // Outcome operations (legacy - uses V2 schema with window_days=14 for backward compatibility)
     async saveOutcome(outcome: Outcome): Promise<void> {
       outcomeSchema.parse(outcome); // Validate before insert
-      saveOutcomeStmt.run({
+      // Convert legacy outcome to V2 format
+      saveOutcomeV2Stmt.run({
         mentionId: outcome.mentionId,
-        priceAtVideo: outcome.priceAtVideo,
-        priceAtCheck: outcome.priceAtCheck,
-        pctChange: outcome.pctChange,
-        correct: outcome.correct ? 1 : 0,
+        windowDays: 14, // Legacy default window
+        priceAtMention: outcome.priceAtVideo,
+        priceAtWindow: outcome.priceAtCheck,
+        spyAtMention: null,
+        spyAtWindow: null,
+        tickerReturn: outcome.pctChange / 100, // Convert percentage to decimal
+        spyReturn: null,
+        excessReturn: null,
+        hit: outcome.correct ? 1 : 0,
+        thresholdUsed: 0, // Legacy had no threshold
+        status: 'validated',
+        mentionDate: outcome.scoredAt.split('T')[0], // Use scored date as fallback
+        windowDate: outcome.scoredAt.split('T')[0],
         scoredAt: outcome.scoredAt,
       });
     },
 
     async getOutcome(mentionId: number): Promise<Outcome | null> {
-      const row = getOutcomeStmt.get(mentionId) as OutcomeRow | undefined;
-      return row ? outcomeRowToOutcome(row) : null;
+      // Get the first outcome (legacy) for backward compatibility
+      const rows = getOutcomesForMentionStmt.all(mentionId) as OutcomeV2Row[];
+      if (rows.length === 0) return null;
+      const row = rows[0];
+      // Convert V2 format back to legacy format
+      return {
+        mentionId: row.mention_id,
+        priceAtVideo: row.price_at_mention ?? 0,
+        priceAtCheck: row.price_at_window ?? 0,
+        pctChange: (row.ticker_return ?? 0) * 100, // Convert decimal to percentage
+        correct: row.hit === 1,
+        scoredAt: row.scored_at,
+      };
+    },
+
+    // OutcomeV2 operations (multi-window validation)
+    async saveOutcomeV2(outcome: Omit<OutcomeV2, 'id'>): Promise<number> {
+      outcomeV2Schema.omit({ id: true }).parse(outcome); // Validate before insert
+      const result = saveOutcomeV2Stmt.run({
+        mentionId: outcome.mentionId,
+        windowDays: outcome.windowDays,
+        priceAtMention: outcome.priceAtMention,
+        priceAtWindow: outcome.priceAtWindow,
+        spyAtMention: outcome.spyAtMention,
+        spyAtWindow: outcome.spyAtWindow,
+        tickerReturn: outcome.tickerReturn,
+        spyReturn: outcome.spyReturn,
+        excessReturn: outcome.excessReturn,
+        hit: outcome.hit ? 1 : 0,
+        thresholdUsed: outcome.thresholdUsed,
+        status: outcome.status,
+        mentionDate: outcome.mentionDate,
+        windowDate: outcome.windowDate,
+        scoredAt: outcome.scoredAt,
+      });
+      return result.lastInsertRowid as number;
+    },
+
+    async saveOutcomesV2(outcomes: Omit<OutcomeV2, 'id'>[]): Promise<void> {
+      const insertMany = db.transaction((items: Omit<OutcomeV2, 'id'>[]) => {
+        for (const outcome of items) {
+          outcomeV2Schema.omit({ id: true }).parse(outcome); // Validate before insert
+          saveOutcomeV2Stmt.run({
+            mentionId: outcome.mentionId,
+            windowDays: outcome.windowDays,
+            priceAtMention: outcome.priceAtMention,
+            priceAtWindow: outcome.priceAtWindow,
+            spyAtMention: outcome.spyAtMention,
+            spyAtWindow: outcome.spyAtWindow,
+            tickerReturn: outcome.tickerReturn,
+            spyReturn: outcome.spyReturn,
+            excessReturn: outcome.excessReturn,
+            hit: outcome.hit ? 1 : 0,
+            thresholdUsed: outcome.thresholdUsed,
+            status: outcome.status,
+            mentionDate: outcome.mentionDate,
+            windowDate: outcome.windowDate,
+            scoredAt: outcome.scoredAt,
+          });
+        }
+      });
+      insertMany(outcomes);
+    },
+
+    async getOutcomesForMention(mentionId: number): Promise<OutcomeV2[]> {
+      const rows = getOutcomesForMentionStmt.all(mentionId) as OutcomeV2Row[];
+      return rows.map(outcomeV2RowToOutcomeV2);
+    },
+
+    async getScoredWindowsForMention(mentionId: number): Promise<number[]> {
+      const rows = getScoredWindowsForMentionStmt.all(mentionId) as { window_days: number }[];
+      return rows.map(r => r.window_days);
     },
 
     // Channel features operations

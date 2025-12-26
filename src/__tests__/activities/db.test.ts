@@ -6,6 +6,7 @@ import {
   createDbActivities,
   type DbActivities,
 } from '../../activities/db.js';
+import type { OutcomeV2 } from '../../lib/schema.js';
 
 const TEST_DB_PATH = './data/test-activities.db';
 
@@ -807,6 +808,198 @@ describe('database activities', () => {
 
       const retrieved = await activities.getPrice('AAPL', '2024-12-15');
       expect(retrieved?.adjClose).toBe(152.00); // Updated value
+    });
+  });
+
+  describe('OutcomeV2 operations', () => {
+    it('saves and retrieves outcome with all fields', async () => {
+      // Setup: create channel, video, mention
+      await activities.upsertChannel({
+        id: 'ch1',
+        name: 'Test Channel',
+        addedAt: new Date().toISOString(),
+      });
+      await activities.saveVideo({
+        id: 'v1',
+        channelId: 'ch1',
+        title: 'Test Video',
+        publishedAt: '2024-06-01T12:00:00Z',
+        transcript: 'test',
+        processedAt: null,
+      });
+      const mentionId = await activities.saveMention({
+        videoId: 'v1',
+        ticker: 'AAPL',
+        sentiment: 'bullish',
+        confidence: 0.8,
+        extractedAt: new Date().toISOString(),
+        mentionDate: '2024-06-01',
+      });
+
+      const outcome: Omit<OutcomeV2, 'id'> = {
+        mentionId,
+        windowDays: 30,
+        priceAtMention: 150.0,
+        priceAtWindow: 165.0,
+        spyAtMention: 500.0,
+        spyAtWindow: 515.0,
+        tickerReturn: 0.10,
+        spyReturn: 0.03,
+        excessReturn: 0.07,
+        hit: true,
+        thresholdUsed: 0.026,
+        status: 'validated',
+        mentionDate: '2024-06-01',
+        windowDate: '2024-07-01',
+        scoredAt: new Date().toISOString(),
+      };
+
+      await activities.saveOutcomeV2(outcome);
+
+      const retrieved = await activities.getOutcomesForMention(mentionId);
+      expect(retrieved).toHaveLength(1);
+      expect(retrieved[0].windowDays).toBe(30);
+      expect(retrieved[0].excessReturn).toBeCloseTo(0.07, 4);
+      expect(retrieved[0].hit).toBe(true);
+      expect(retrieved[0].status).toBe('validated');
+    });
+
+    it('enforces unique constraint on (mention_id, window_days)', async () => {
+      // Setup already done in previous test or do fresh setup
+      await activities.upsertChannel({
+        id: 'ch2',
+        name: 'Test Channel 2',
+        addedAt: new Date().toISOString(),
+      });
+      await activities.saveVideo({
+        id: 'v2',
+        channelId: 'ch2',
+        title: 'Test Video 2',
+        publishedAt: '2024-06-01T12:00:00Z',
+        transcript: 'test',
+        processedAt: null,
+      });
+      const mentionId = await activities.saveMention({
+        videoId: 'v2',
+        ticker: 'MSFT',
+        sentiment: 'bearish',
+        confidence: 0.7,
+        extractedAt: new Date().toISOString(),
+        mentionDate: '2024-06-01',
+      });
+
+      const outcome: Omit<OutcomeV2, 'id'> = {
+        mentionId,
+        windowDays: 7,
+        priceAtMention: 400.0,
+        priceAtWindow: 380.0,
+        spyAtMention: 500.0,
+        spyAtWindow: 510.0,
+        tickerReturn: -0.05,
+        spyReturn: 0.02,
+        excessReturn: -0.07,
+        hit: true,
+        thresholdUsed: 0.0125,
+        status: 'validated',
+        mentionDate: '2024-06-01',
+        windowDate: '2024-06-08',
+        scoredAt: new Date().toISOString(),
+      };
+
+      await activities.saveOutcomeV2(outcome);
+
+      // Second save with different data should upsert
+      const updatedOutcome = { ...outcome, hit: false, excessReturn: -0.01 };
+      await activities.saveOutcomeV2(updatedOutcome);
+
+      const retrieved = await activities.getOutcomesForMention(mentionId);
+      expect(retrieved).toHaveLength(1);
+      expect(retrieved[0].hit).toBe(false); // Updated value
+    });
+
+    it('saves multiple windows for same mention', async () => {
+      await activities.upsertChannel({
+        id: 'ch3',
+        name: 'Test Channel 3',
+        addedAt: new Date().toISOString(),
+      });
+      await activities.saveVideo({
+        id: 'v3',
+        channelId: 'ch3',
+        title: 'Test Video 3',
+        publishedAt: '2024-01-01T12:00:00Z',
+        transcript: 'test',
+        processedAt: null,
+      });
+      const mentionId = await activities.saveMention({
+        videoId: 'v3',
+        ticker: 'NVDA',
+        sentiment: 'bullish',
+        confidence: 0.9,
+        extractedAt: new Date().toISOString(),
+        mentionDate: '2024-01-01',
+      });
+
+      const baseOutcome = {
+        mentionId,
+        priceAtMention: 500.0,
+        spyAtMention: 470.0,
+        status: 'validated' as const,
+        mentionDate: '2024-01-01',
+        scoredAt: new Date().toISOString(),
+      };
+
+      await activities.saveOutcomesV2([
+        { ...baseOutcome, windowDays: 7, priceAtWindow: 520, spyAtWindow: 475, tickerReturn: 0.04, spyReturn: 0.01, excessReturn: 0.03, hit: true, thresholdUsed: 0.0125, windowDate: '2024-01-08' },
+        { ...baseOutcome, windowDays: 30, priceAtWindow: 550, spyAtWindow: 485, tickerReturn: 0.10, spyReturn: 0.03, excessReturn: 0.07, hit: true, thresholdUsed: 0.026, windowDate: '2024-01-31' },
+        { ...baseOutcome, windowDays: 90, priceAtWindow: 600, spyAtWindow: 500, tickerReturn: 0.20, spyReturn: 0.06, excessReturn: 0.14, hit: true, thresholdUsed: 0.045, windowDate: '2024-04-01' },
+      ]);
+
+      const retrieved = await activities.getOutcomesForMention(mentionId);
+      expect(retrieved).toHaveLength(3);
+      expect(retrieved.map(o => o.windowDays).sort((a, b) => a - b)).toEqual([7, 30, 90]);
+    });
+
+    it('gets scored windows for a mention', async () => {
+      await activities.upsertChannel({
+        id: 'ch4',
+        name: 'Test Channel 4',
+        addedAt: new Date().toISOString(),
+      });
+      await activities.saveVideo({
+        id: 'v4',
+        channelId: 'ch4',
+        title: 'Test Video 4',
+        publishedAt: '2024-01-01T12:00:00Z',
+        transcript: 'test',
+        processedAt: null,
+      });
+      const mentionId = await activities.saveMention({
+        videoId: 'v4',
+        ticker: 'GOOGL',
+        sentiment: 'bullish',
+        confidence: 0.85,
+        extractedAt: new Date().toISOString(),
+        mentionDate: '2024-01-01',
+      });
+
+      const baseOutcome = {
+        mentionId,
+        priceAtMention: 140.0,
+        spyAtMention: 470.0,
+        status: 'validated' as const,
+        mentionDate: '2024-01-01',
+        scoredAt: new Date().toISOString(),
+      };
+
+      await activities.saveOutcomesV2([
+        { ...baseOutcome, windowDays: 7, priceAtWindow: 145, spyAtWindow: 475, tickerReturn: 0.036, spyReturn: 0.011, excessReturn: 0.025, hit: true, thresholdUsed: 0.0125, windowDate: '2024-01-08' },
+        { ...baseOutcome, windowDays: 30, priceAtWindow: 150, spyAtWindow: 485, tickerReturn: 0.071, spyReturn: 0.032, excessReturn: 0.039, hit: true, thresholdUsed: 0.026, windowDate: '2024-01-31' },
+      ]);
+
+      const scoredWindows = await activities.getScoredWindowsForMention(mentionId);
+      expect(scoredWindows).toHaveLength(2);
+      expect(scoredWindows.sort((a, b) => a - b)).toEqual([7, 30]);
     });
   });
 });
