@@ -1,7 +1,7 @@
 // src/__tests__/activities/aggregations.test.ts
 import { describe, it, expect, beforeEach } from 'vitest';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelAccuracy } from '../../activities/aggregations.js';
+import { getChannelAccuracy, getActiveTickers } from '../../activities/aggregations.js';
 
 describe('getChannelAccuracy', () => {
   beforeEach(() => {
@@ -75,5 +75,49 @@ describe('getChannelAccuracy', () => {
     expect(result.hitRate.raw).toBeCloseTo(0.6, 2);
     expect(result.hitRate.smoothed).toBeCloseTo(0.533, 2); // Shrunk toward 0.5
     expect(result.hitRate.confidence).toBeCloseTo(0.333, 2);
+  });
+});
+
+describe('getActiveTickers', () => {
+  beforeEach(() => {
+    const db = initDatabase(':memory:');
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES ('ch1', 'Test', '2024-01-01')`).run();
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v1', 'ch1', 'Test', '2024-06-01')`).run();
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v2', 'ch1', 'Old', '2024-01-01')`).run();
+  });
+
+  it('should return tickers with mentions in last 90 days', async () => {
+    const db = getDatabase();
+
+    // Recent mention (within 90 days of 2024-06-15)
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v1', 'AAPL', 'bullish', 0.8, '2024-06-01', '2024-06-01')`).run();
+
+    // Old mention (outside 90 days)
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v2', 'MSFT', 'bullish', 0.8, '2024-01-01', '2024-01-01')`).run();
+
+    const tickers = await getActiveTickers('2024-06-15');
+
+    expect(tickers).toContain('AAPL');
+    expect(tickers).not.toContain('MSFT');
+  });
+
+  it('should return unique tickers only', async () => {
+    const db = getDatabase();
+
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v1', 'AAPL', 'bullish', 0.8, '2024-06-01', '2024-06-01')`).run();
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v1', 'AAPL', 'bearish', 0.7, '2024-06-01', '2024-06-01')`).run();
+
+    const tickers = await getActiveTickers('2024-06-15');
+
+    expect(tickers).toEqual(['AAPL']);
+  });
+
+  it('should return empty array when no active tickers', async () => {
+    const tickers = await getActiveTickers('2024-06-15');
+    expect(tickers).toEqual([]);
   });
 });

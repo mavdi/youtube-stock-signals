@@ -1,6 +1,7 @@
 // src/activities/aggregations.ts
 import { getDatabase } from '../lib/db.js';
 import { calculateSmoothedAccuracy, type SmoothedAccuracy } from '../lib/aggregations.js';
+import { addDays } from '../lib/scoring.js';
 
 export interface AccuracyResult {
   total: number;
@@ -44,4 +45,21 @@ export async function getChannelAccuracy(
     hits,
     hitRate: calculateSmoothedAccuracy(hits, total, populationMean),
   };
+}
+
+/**
+ * Get tickers with mentions in the last 90 days.
+ */
+export async function getActiveTickers(date: string): Promise<string[]> {
+  const db = getDatabase();
+  const cutoff = addDays(date, -90);
+
+  const rows = db.prepare(`
+    SELECT DISTINCT m.ticker
+    FROM mentions m
+    JOIN videos v ON m.video_id = v.id
+    WHERE date(v.published_at) >= ?
+  `).all(cutoff) as { ticker: string }[];
+
+  return rows.map(r => r.ticker);
 }
