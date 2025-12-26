@@ -12,3 +12,4 @@ export { dailyPriceSyncWorkflow, type DailySyncResult } from './dailyPriceSync.j
 export { dailyValidationWorkflow, type ValidationReport } from './dailyValidation.js';
 export { dailyPipelineWorkflow, type DailyPipelineReport } from './dailyPipeline.js';
 export { dailyAggregationsWorkflow, type AggregationsReport } from './dailyAggregations.js';
+export { rebuildAggregationsWorkflow, getDateRange, type RebuildAggregationsReport } from './rebuildAggregations.js';
