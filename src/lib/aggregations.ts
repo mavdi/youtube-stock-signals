@@ -76,3 +76,22 @@ export function calculateVelocityMetrics(
 
   return { videosPerDay7d, videosPerDay30d, velocityTrend };
 }
+
+/**
+ * Calculate accuracy trend as difference between 30d and 90d accuracy.
+ *
+ * Positive = improving, Negative = declining
+ *
+ * @param accuracy30d - 30-day accuracy (null if insufficient data)
+ * @param accuracy90d - 90-day accuracy (null if insufficient data)
+ */
+export function calculateAccuracyTrend(
+  accuracy30d: number | null,
+  accuracy90d: number | null
+): number | null {
+  if (accuracy30d === null || accuracy90d === null) {
+    return null;
+  }
+
+  return accuracy30d - accuracy90d;
+}

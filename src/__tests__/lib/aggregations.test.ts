@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { calculateSmoothedAccuracy, calculateVelocityMetrics } from '../../lib/aggregations.js';
+import {
+  calculateSmoothedAccuracy,
+  calculateVelocityMetrics,
+  calculateAccuracyTrend
+} from '../../lib/aggregations.js';
 
 describe('calculateSmoothedAccuracy', () => {
   const POPULATION_MEAN = 0.5;
@@ -93,5 +97,34 @@ describe('calculateVelocityMetrics', () => {
     expect(result.videosPerDay7d).toBe(0);
     expect(result.videosPerDay30d).toBe(0);
     expect(result.velocityTrend).toBeNull();
+  });
+});
+
+describe('calculateAccuracyTrend', () => {
+  it('should calculate positive trend when improving', () => {
+    // 80% at 30d, 60% at 90d = +20 percentage points improvement
+    const trend = calculateAccuracyTrend(0.8, 0.6);
+    expect(trend).toBeCloseTo(0.2, 2);
+  });
+
+  it('should calculate negative trend when declining', () => {
+    // 50% at 30d, 70% at 90d = -20 percentage points decline
+    const trend = calculateAccuracyTrend(0.5, 0.7);
+    expect(trend).toBeCloseTo(-0.2, 2);
+  });
+
+  it('should return null when accuracy_30d is null', () => {
+    const trend = calculateAccuracyTrend(null, 0.6);
+    expect(trend).toBeNull();
+  });
+
+  it('should return null when accuracy_90d is null', () => {
+    const trend = calculateAccuracyTrend(0.7, null);
+    expect(trend).toBeNull();
+  });
+
+  it('should return null when both are null', () => {
+    const trend = calculateAccuracyTrend(null, null);
+    expect(trend).toBeNull();
   });
 });
