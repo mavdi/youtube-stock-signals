@@ -55,16 +55,43 @@ const SCHEMA = `
     PRIMARY KEY (ticker, date)
   );
 
-  -- Accuracy outcomes (populated 14 days after video)
+  -- Accuracy outcomes (one row per mention per window)
   CREATE TABLE IF NOT EXISTS outcomes (
-    mention_id INTEGER PRIMARY KEY,
-    price_at_video REAL NOT NULL,
-    price_at_check REAL NOT NULL,
-    pct_change REAL NOT NULL,
-    correct INTEGER NOT NULL,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mention_id INTEGER NOT NULL,
+    window_days INTEGER NOT NULL,
+
+    -- Prices
+    price_at_mention REAL,
+    price_at_window REAL,
+    spy_at_mention REAL,
+    spy_at_window REAL,
+
+    -- Returns (decimals)
+    ticker_return REAL,
+    spy_return REAL,
+    excess_return REAL,
+
+    -- Hit determination
+    hit INTEGER NOT NULL,
+    threshold_used REAL NOT NULL,
+
+    -- Status
+    status TEXT NOT NULL DEFAULT 'validated',
+
+    -- Dates
+    mention_date TEXT NOT NULL,
+    window_date TEXT NOT NULL,
     scored_at TEXT NOT NULL,
+
+    UNIQUE(mention_id, window_days),
     FOREIGN KEY (mention_id) REFERENCES mentions(id) ON DELETE CASCADE
   );
+
+  CREATE INDEX IF NOT EXISTS idx_outcomes_mention ON outcomes(mention_id);
+  CREATE INDEX IF NOT EXISTS idx_outcomes_window ON outcomes(window_days);
+  CREATE INDEX IF NOT EXISTS idx_outcomes_status ON outcomes(status);
+  CREATE INDEX IF NOT EXISTS idx_outcomes_scored ON outcomes(scored_at);
 
   -- Daily computed features per channel
   CREATE TABLE IF NOT EXISTS channel_features (
@@ -200,6 +227,41 @@ export function createDatabase(path: string): Database.Database {
     `);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_prices_date ON prices(date)`);
     db.exec(`CREATE INDEX IF NOT EXISTS idx_prices_ticker ON prices(ticker)`);
+  }
+
+  // Migration: Upgrade outcomes table to V2 schema if needed
+  const outcomeColumns = db.prepare(`PRAGMA table_info(outcomes)`).all();
+  const outcomeColumnNames = outcomeColumns.map((c: any) => c.name);
+
+  if (!outcomeColumnNames.includes('window_days')) {
+    // Old schema detected - drop and recreate
+    db.exec(`DROP TABLE IF EXISTS outcomes`);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS outcomes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        mention_id INTEGER NOT NULL,
+        window_days INTEGER NOT NULL,
+        price_at_mention REAL,
+        price_at_window REAL,
+        spy_at_mention REAL,
+        spy_at_window REAL,
+        ticker_return REAL,
+        spy_return REAL,
+        excess_return REAL,
+        hit INTEGER NOT NULL,
+        threshold_used REAL NOT NULL,
+        status TEXT NOT NULL DEFAULT 'validated',
+        mention_date TEXT NOT NULL,
+        window_date TEXT NOT NULL,
+        scored_at TEXT NOT NULL,
+        UNIQUE(mention_id, window_days),
+        FOREIGN KEY (mention_id) REFERENCES mentions(id) ON DELETE CASCADE
+      )
+    `);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_outcomes_mention ON outcomes(mention_id)`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_outcomes_window ON outcomes(window_days)`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_outcomes_status ON outcomes(status)`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_outcomes_scored ON outcomes(scored_at)`);
   }
 
   return db;

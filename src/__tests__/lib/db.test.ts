@@ -150,10 +150,14 @@ describe('database setup', () => {
       .run('test-video', 'AAPL', 'bullish', 0.9, '2024-01-01T00:00:00Z');
     const mentionId = mentionResult.lastInsertRowid as number;
 
-    // Insert test outcome
+    // Insert test outcome (V2 schema with multi-window support)
     db.prepare(
-      'INSERT INTO outcomes (mention_id, price_at_video, price_at_check, pct_change, correct, scored_at) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(mentionId, 100.0, 105.0, 5.0, 1, '2024-01-15T00:00:00Z');
+      `INSERT INTO outcomes (
+        mention_id, window_days, price_at_mention, price_at_window,
+        spy_at_mention, spy_at_window, ticker_return, spy_return, excess_return,
+        hit, threshold_used, status, mention_date, window_date, scored_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(mentionId, 30, 100.0, 105.0, 500.0, 510.0, 0.05, 0.02, 0.03, 1, 0.026, 'validated', '2024-01-01', '2024-01-31', '2024-01-31T00:00:00Z');
 
     // Verify outcome exists
     const outcomeBefore = db
@@ -244,11 +248,11 @@ describe('database setup', () => {
       db = createDatabase(TEST_DB_PATH);
       const columns = db.prepare(`PRAGMA table_info(valid_tickers)`).all();
 
-      const tickerCol = columns.find((c: any) => c.name === 'ticker');
+      const tickerCol = columns.find((c: any) => c.name === 'ticker') as any;
       expect(tickerCol.type).toBe('TEXT');
       expect(tickerCol.pk).toBe(1); // Primary key
 
-      const fetchedAtCol = columns.find((c: any) => c.name === 'fetched_at');
+      const fetchedAtCol = columns.find((c: any) => c.name === 'fetched_at') as any;
       expect(fetchedAtCol.notnull).toBe(1); // NOT NULL constraint
     });
   });
