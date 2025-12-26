@@ -1,6 +1,11 @@
 // src/activities/aggregations.ts
 import { getDatabase } from '../lib/db.js';
-import { calculateSmoothedAccuracy, type SmoothedAccuracy } from '../lib/aggregations.js';
+import {
+  calculateSmoothedAccuracy,
+  calculateVelocityMetrics,
+  calculateAccuracyTrend,
+  type SmoothedAccuracy
+} from '../lib/aggregations.js';
 import { addDays } from '../lib/scoring.js';
 
 export interface AccuracyResult {
@@ -257,4 +262,114 @@ export async function saveTickerAggregation(agg: TickerAggregationRow): Promise<
     agg.hitRate7d, agg.hitRate30d,
     agg.uniqueChannels7d, agg.uniqueChannels30d
   );
+}
+
+/**
+ * Get video count for a channel in a given time window.
+ */
+export function getVideoCount(channelId: string, date: string, days: number): number {
+  const db = getDatabase();
+  const start = addDays(date, -days);
+  const result = db.prepare(`
+    SELECT COUNT(*) as count
+    FROM videos
+    WHERE channel_id = ?
+      AND date(published_at) >= ?
+      AND date(published_at) <= ?
+  `).get(channelId, start, date) as { count: number };
+  return result.count;
+}
+
+interface MentionStats {
+  totalMentions: number;
+  avgConfidence: number | null;
+  bullishRatio: number | null;
+  uniqueTickers: number;
+}
+
+/**
+ * Get mention statistics for a channel in a given time window.
+ */
+export function getMentionStats(channelId: string, date: string, days: number): MentionStats {
+  const db = getDatabase();
+  const start = addDays(date, -days);
+  const result = db.prepare(`
+    SELECT
+      COUNT(*) as total,
+      AVG(m.confidence) as avgConfidence,
+      SUM(CASE WHEN m.sentiment = 'bullish' THEN 1 ELSE 0 END) as bullishCount,
+      COUNT(DISTINCT m.ticker) as uniqueTickers
+    FROM mentions m
+    JOIN videos v ON m.video_id = v.id
+    WHERE v.channel_id = ?
+      AND date(v.published_at) >= ?
+      AND date(v.published_at) <= ?
+  `).get(channelId, start, date) as {
+    total: number;
+    avgConfidence: number | null;
+    bullishCount: number;
+    uniqueTickers: number;
+  };
+
+  return {
+    totalMentions: result.total,
+    avgConfidence: result.avgConfidence,
+    bullishRatio: result.total > 0 ? result.bullishCount / result.total : null,
+    uniqueTickers: result.uniqueTickers,
+  };
+}
+
+/**
+ * Calculate all channel features for a given date.
+ */
+export async function calculateChannelFeatures(
+  channelId: string,
+  date: string
+): Promise<ChannelFeaturesRow> {
+  // Get video counts
+  const videos7d = getVideoCount(channelId, date, 7);
+  const videos30d = getVideoCount(channelId, date, 30);
+
+  // Calculate velocity metrics
+  const velocity = calculateVelocityMetrics(videos7d, videos30d);
+
+  // Get accuracy for each window
+  const acc7d = await getChannelAccuracy(channelId, date, 7);
+  const acc30d = await getChannelAccuracy(channelId, date, 30);
+  const acc90d = await getChannelAccuracy(channelId, date, 90);
+  const acc180d = await getChannelAccuracy(channelId, date, 180);
+
+  // Calculate accuracy trend
+  const accuracyTrend = calculateAccuracyTrend(
+    acc30d.hitRate.smoothed,
+    acc90d.hitRate.smoothed
+  );
+
+  // Get mention stats
+  const mentionStats7d = getMentionStats(channelId, date, 7);
+  const mentionStats30d = getMentionStats(channelId, date, 30);
+
+  return {
+    channelId,
+    date,
+    accuracy7d: acc7d.hitRate.smoothed,
+    accuracy30d: acc30d.hitRate.smoothed,
+    accuracy90d: acc90d.hitRate.smoothed,
+    accuracy180d: acc180d.hitRate.smoothed,
+    accuracyTrend,
+    videos7d,
+    videos30d,
+    videosPerDay7d: velocity.videosPerDay7d,
+    videosPerDay30d: velocity.videosPerDay30d,
+    velocityTrend: velocity.velocityTrend,
+    mentionsPerVideo7d: videos7d > 0 ? mentionStats7d.totalMentions / videos7d : null,
+    mentionsPerVideo30d: videos30d > 0 ? mentionStats30d.totalMentions / videos30d : null,
+    avgConfidence7d: mentionStats7d.avgConfidence,
+    avgConfidence30d: mentionStats30d.avgConfidence,
+    confidenceAccuracyCorr30d: null, // TODO: Calculate correlation if needed
+    accuracyStddev30d: null, // TODO: Calculate stddev if needed
+    sentimentRatio7d: mentionStats7d.bullishRatio,
+    uniqueTickers7d: mentionStats7d.uniqueTickers,
+    uniqueTickers30d: mentionStats30d.uniqueTickers,
+  };
 }

@@ -7,6 +7,9 @@ import {
   getTickerMentionsWithChannelAccuracy,
   saveChannelFeatures,
   saveTickerAggregation,
+  calculateChannelFeatures,
+  getVideoCount,
+  getMentionStats,
   type ChannelFeaturesRow,
   type TickerAggregationRow
 } from '../../activities/aggregations.js';
@@ -329,5 +332,173 @@ describe('saveTickerAggregation', () => {
     const rows = db.prepare('SELECT * FROM ticker_aggregations WHERE ticker = ?').all('AAPL');
     expect(rows.length).toBe(1);
     expect((rows[0] as any).mention_count_7d).toBe(10);
+  });
+});
+
+describe('getVideoCount', () => {
+  beforeEach(() => {
+    const db = initDatabase(':memory:');
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES ('ch1', 'Test', '2024-01-01')`).run();
+  });
+
+  it('should count videos in the given window', () => {
+    const db = getDatabase();
+
+    // 3 videos within 7 days of 2024-06-10
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v1', 'ch1', 'Test1', '2024-06-04')`).run();
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v2', 'ch1', 'Test2', '2024-06-07')`).run();
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v3', 'ch1', 'Test3', '2024-06-10')`).run();
+
+    // 1 video outside 7 days but within 30 days
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v4', 'ch1', 'Test4', '2024-05-20')`).run();
+
+    const count7d = getVideoCount('ch1', '2024-06-10', 7);
+    const count30d = getVideoCount('ch1', '2024-06-10', 30);
+
+    expect(count7d).toBe(3);
+    expect(count30d).toBe(4);
+  });
+
+  it('should return 0 when no videos in window', () => {
+    const count = getVideoCount('ch1', '2024-06-10', 7);
+    expect(count).toBe(0);
+  });
+});
+
+describe('getMentionStats', () => {
+  beforeEach(() => {
+    const db = initDatabase(':memory:');
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES ('ch1', 'Test', '2024-01-01')`).run();
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v1', 'ch1', 'Test', '2024-06-05')`).run();
+  });
+
+  it('should calculate mention statistics', () => {
+    const db = getDatabase();
+
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v1', 'AAPL', 'bullish', 0.8, '2024-06-05', '2024-06-05')`).run();
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v1', 'MSFT', 'bullish', 0.6, '2024-06-05', '2024-06-05')`).run();
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v1', 'TSLA', 'bearish', 0.7, '2024-06-05', '2024-06-05')`).run();
+
+    const stats = getMentionStats('ch1', '2024-06-10', 7);
+
+    expect(stats.totalMentions).toBe(3);
+    expect(stats.avgConfidence).toBeCloseTo(0.7, 2); // (0.8 + 0.6 + 0.7) / 3
+    expect(stats.bullishRatio).toBeCloseTo(0.667, 2); // 2/3
+    expect(stats.uniqueTickers).toBe(3);
+  });
+
+  it('should return null ratios when no mentions', () => {
+    const stats = getMentionStats('ch1', '2024-06-10', 7);
+
+    expect(stats.totalMentions).toBe(0);
+    expect(stats.avgConfidence).toBeNull();
+    expect(stats.bullishRatio).toBeNull();
+    expect(stats.uniqueTickers).toBe(0);
+  });
+});
+
+describe('calculateChannelFeatures', () => {
+  beforeEach(() => {
+    const db = initDatabase(':memory:');
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES ('ch1', 'Test', '2024-01-01')`).run();
+  });
+
+  it('should calculate all feature fields', async () => {
+    const db = getDatabase();
+
+    // Seed videos
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v1', 'ch1', 'Test1', '2024-06-04')`).run();
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v2', 'ch1', 'Test2', '2024-06-06')`).run();
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v3', 'ch1', 'Test3', '2024-06-08')`).run();
+
+    // Seed mentions
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES (1, 'v1', 'AAPL', 'bullish', 0.8, '2024-06-04', '2024-06-04')`).run();
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES (2, 'v2', 'MSFT', 'bearish', 0.7, '2024-06-06', '2024-06-06')`).run();
+
+    const features = await calculateChannelFeatures('ch1', '2024-06-10');
+
+    expect(features.channelId).toBe('ch1');
+    expect(features.date).toBe('2024-06-10');
+    expect(features.videos7d).toBe(3);
+    expect(features.videosPerDay7d).toBeCloseTo(0.429, 2); // 3/7
+    expect(features.uniqueTickers7d).toBe(2);
+  });
+
+  it('should calculate accuracy with Bayesian smoothing', async () => {
+    const db = getDatabase();
+
+    // Seed video and mentions with outcomes
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v1', 'ch1', 'Test', '2024-03-01')`).run();
+
+    for (let i = 1; i <= 5; i++) {
+      db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+        VALUES (${i}, 'v1', 'AAPL', 'bullish', 0.8, '2024-03-01', '2024-03-01')`).run();
+      db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at)
+        VALUES (${i}, 30, ${i <= 3 ? 1 : 0}, 0.02, 'validated', '2024-03-01', '2024-03-31', '2024-03-31')`).run();
+    }
+
+    const features = await calculateChannelFeatures('ch1', '2024-06-10');
+
+    // 3/5 = 60% raw, smoothed toward 50%
+    expect(features.accuracy30d).toBeCloseTo(0.533, 2);
+  });
+
+  it('should calculate velocity trend', async () => {
+    const db = getDatabase();
+
+    // 7 videos in last 7 days (June 4-10)
+    for (let i = 0; i < 7; i++) {
+      const day = 10 - i;
+      db.prepare(`INSERT INTO videos (id, channel_id, title, published_at)
+        VALUES ('v${i}', 'ch1', 'Test', '2024-06-${day.toString().padStart(2, '0')}')`).run();
+    }
+    // 7 more videos earlier in the month (May 12-18)
+    for (let i = 7; i < 14; i++) {
+      const day = 18 - (i - 7);
+      db.prepare(`INSERT INTO videos (id, channel_id, title, published_at)
+        VALUES ('v${i}', 'ch1', 'Test', '2024-05-${day.toString().padStart(2, '0')}')`).run();
+    }
+
+    const features = await calculateChannelFeatures('ch1', '2024-06-10');
+
+    expect(features.videos7d).toBe(7);
+    expect(features.videos30d).toBe(14);
+    expect(features.velocityTrend).toBeCloseTo(2.14, 1); // Accelerating: (7/7) / (14/30)
+  });
+
+  it('should handle channel with no data', async () => {
+    const features = await calculateChannelFeatures('ch1', '2024-06-10');
+
+    expect(features.videos7d).toBe(0);
+    expect(features.videos30d).toBe(0);
+    expect(features.uniqueTickers7d).toBe(0);
+    expect(features.velocityTrend).toBeNull();
+    expect(features.mentionsPerVideo7d).toBeNull();
+  });
+
+  it('should calculate mentions per video', async () => {
+    const db = getDatabase();
+
+    // 2 videos with 4 mentions total
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v1', 'ch1', 'Test1', '2024-06-05')`).run();
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES ('v2', 'ch1', 'Test2', '2024-06-07')`).run();
+
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v1', 'AAPL', 'bullish', 0.8, '2024-06-05', '2024-06-05')`).run();
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v1', 'MSFT', 'bullish', 0.7, '2024-06-05', '2024-06-05')`).run();
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v2', 'TSLA', 'bearish', 0.9, '2024-06-07', '2024-06-07')`).run();
+    db.prepare(`INSERT INTO mentions (video_id, ticker, sentiment, confidence, extracted_at, mention_date)
+      VALUES ('v2', 'NVDA', 'bullish', 0.6, '2024-06-07', '2024-06-07')`).run();
+
+    const features = await calculateChannelFeatures('ch1', '2024-06-10');
+
+    expect(features.mentionsPerVideo7d).toBeCloseTo(2.0, 2); // 4 mentions / 2 videos
   });
 });
