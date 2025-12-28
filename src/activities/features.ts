@@ -175,3 +175,65 @@ function subtractDays(dateStr: string, days: number): string {
   date.setUTCDate(date.getUTCDate() - days);
   return date.toISOString().split('T')[0];
 }
+
+export interface TickerPredictionFeatures {
+  tickerBullishRatio30d: number | null;
+  tickerMentionVelocity7d: number | null;
+  tickerWeightedConfidence30d: number | null;
+  tickerHitRate30d: number | null;
+  tickerUniqueChannels30d: number | null;
+  tickerIsNew: boolean;
+}
+
+/**
+ * Get ticker features as of the day BEFORE the mention (no look-ahead).
+ * Returns population priors if no recent snapshot exists.
+ */
+export async function getTickerFeaturesForPrediction(
+  ticker: string,
+  mentionDate: string
+): Promise<TickerPredictionFeatures> {
+  const db = getDatabase();
+
+  const lookupDate = subtractDays(mentionDate, 1);
+  const minDate = subtractDays(lookupDate, MAX_FEATURE_AGE_DAYS);
+
+  const row = db.prepare(`
+    SELECT
+      bullish_ratio_30d, mention_velocity_7d,
+      weighted_avg_confidence_30d, hit_rate_30d, unique_channels_30d
+    FROM ticker_aggregations
+    WHERE ticker = ?
+      AND date <= ?
+      AND date >= ?
+    ORDER BY date DESC
+    LIMIT 1
+  `).get(ticker.toUpperCase(), lookupDate, minDate) as {
+    bullish_ratio_30d: number | null;
+    mention_velocity_7d: number | null;
+    weighted_avg_confidence_30d: number | null;
+    hit_rate_30d: number | null;
+    unique_channels_30d: number | null;
+  } | undefined;
+
+  if (!row) {
+    const pop = await getTickerPopulationStats();
+    return {
+      tickerBullishRatio30d: pop.avgBullishRatio30d,
+      tickerMentionVelocity7d: pop.avgMentionVelocity7d,
+      tickerWeightedConfidence30d: pop.avgWeightedConfidence30d,
+      tickerHitRate30d: pop.avgHitRate30d,
+      tickerUniqueChannels30d: 0,
+      tickerIsNew: true,
+    };
+  }
+
+  return {
+    tickerBullishRatio30d: row.bullish_ratio_30d,
+    tickerMentionVelocity7d: row.mention_velocity_7d,
+    tickerWeightedConfidence30d: row.weighted_avg_confidence_30d,
+    tickerHitRate30d: row.hit_rate_30d,
+    tickerUniqueChannels30d: row.unique_channels_30d,
+    tickerIsNew: false,
+  };
+}

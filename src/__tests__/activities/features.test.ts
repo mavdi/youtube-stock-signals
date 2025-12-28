@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction } from '../../activities/features.js';
+import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction } from '../../activities/features.js';
 
 describe('getChannelPopulationStats', () => {
   let db: Database.Database;
@@ -196,5 +196,68 @@ describe('getChannelFeaturesForPrediction', () => {
 
     expect(features.channelIsNew).toBe(false);
     expect(features.channelSampleSize).toBe(25);
+  });
+});
+
+describe('getTickerFeaturesForPrediction', () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = initDatabase(':memory:');
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it('should use snapshot from day before mention', async () => {
+    db.prepare(`
+      INSERT INTO ticker_aggregations (ticker, date, bullish_ratio_30d, mention_velocity_7d, weighted_avg_confidence_30d, hit_rate_30d, unique_channels_30d, mention_count_7d, mention_count_30d, unique_channels_7d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 5, 20, 3)
+    `).run('AAPL', '2024-06-14', 0.70, 2.5, 0.65, 0.55, 8);
+
+    db.prepare(`
+      INSERT INTO ticker_aggregations (ticker, date, bullish_ratio_30d, mention_velocity_7d, weighted_avg_confidence_30d, hit_rate_30d, unique_channels_30d, mention_count_7d, mention_count_30d, unique_channels_7d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 5, 20, 3)
+    `).run('AAPL', '2024-06-15', 0.80, 3.0, 0.75, 0.60, 10);
+
+    const features = await getTickerFeaturesForPrediction('AAPL', '2024-06-15');
+
+    // Should use June 14, not June 15
+    expect(features.tickerBullishRatio30d).toBe(0.70);
+    expect(features.tickerMentionVelocity7d).toBe(2.5);
+    expect(features.tickerIsNew).toBe(false);
+  });
+
+  it('should return population priors for unknown ticker', async () => {
+    // Add some data for population stats
+    db.prepare(`
+      INSERT INTO ticker_aggregations (ticker, date, bullish_ratio_30d, mention_velocity_7d, weighted_avg_confidence_30d, hit_rate_30d, unique_channels_30d, mention_count_7d, mention_count_30d, unique_channels_7d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 5, 20, 3)
+    `).run('AAPL', '2024-06-14', 0.60, 2.0, 0.60, 0.50, 5);
+
+    const features = await getTickerFeaturesForPrediction('UNKNOWN', '2024-06-15');
+
+    expect(features.tickerIsNew).toBe(true);
+    expect(features.tickerBullishRatio30d).toBeCloseTo(0.60, 2);
+  });
+
+  it('should return population priors for stale data', async () => {
+    // Snapshot from 10 days ago
+    db.prepare(`
+      INSERT INTO ticker_aggregations (ticker, date, bullish_ratio_30d, mention_velocity_7d, weighted_avg_confidence_30d, hit_rate_30d, unique_channels_30d, mention_count_7d, mention_count_30d, unique_channels_7d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 5, 20, 3)
+    `).run('AAPL', '2024-06-01', 0.90, 5.0, 0.90, 0.80, 20);
+
+    // Another ticker for population stats
+    db.prepare(`
+      INSERT INTO ticker_aggregations (ticker, date, bullish_ratio_30d, mention_velocity_7d, weighted_avg_confidence_30d, hit_rate_30d, unique_channels_30d, mention_count_7d, mention_count_30d, unique_channels_7d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 5, 20, 3)
+    `).run('NVDA', '2024-06-14', 0.50, 1.0, 0.50, 0.50, 5);
+
+    const features = await getTickerFeaturesForPrediction('AAPL', '2024-06-15');
+
+    expect(features.tickerIsNew).toBe(true);
+    expect(features.tickerBullishRatio30d).toBeCloseTo(0.50, 2);
   });
 });
