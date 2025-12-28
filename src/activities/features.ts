@@ -692,6 +692,13 @@ export interface ExportOptions {
  */
 export async function exportTrainingDataset(options: ExportOptions): Promise<number> {
   const db = getDatabase();
+
+  // Runtime validation to prevent SQL injection if called from JS
+  const validWindows = [7, 30, 90, 180] as const;
+  if (!validWindows.includes(options.targetWindow as number)) {
+    throw new Error(`Invalid targetWindow: ${options.targetWindow}. Must be one of ${validWindows.join(', ')}`);
+  }
+
   const targetColumn = `hit_${options.targetWindow}d`;
 
   const conditions: string[] = ['1=1'];
@@ -730,7 +737,7 @@ export async function exportTrainingDataset(options: ExportOptions): Promise<num
     return columns.map(col => {
       const val = row[col];
       if (val === null || val === undefined) return '';
-      if (typeof val === 'string' && (val.includes(',') || val.includes('"'))) {
+      if (typeof val === 'string' && (val.includes(',') || val.includes('"') || val.includes('\n') || val.includes('\r'))) {
         return `"${val.replace(/"/g, '""')}"`;
       }
       return String(val);
