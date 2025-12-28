@@ -87,3 +87,36 @@ export function countUniqueValues<T>(arr: T[], key: keyof T): number {
   const unique = new Set(arr.map((item) => item[key]));
   return unique.size;
 }
+
+export interface TemporalFeatures {
+  dayOfWeek: number;       // 0=Sunday, 6=Saturday
+  isMonday: boolean;
+  isFriday: boolean;
+  dayOfMonth: number;      // 1-31
+  isMonthEnd: boolean;     // Last 3 days of month
+  isMonthStart: boolean;   // First 3 days of month
+}
+
+/**
+ * Calculate temporal features for a given date.
+ * Uses UTC to avoid timezone issues.
+ */
+export function getTemporalFeatures(mentionDate: string): TemporalFeatures {
+  const date = new Date(mentionDate + 'T12:00:00Z');
+  const dayOfWeek = date.getUTCDay();
+  const dayOfMonth = date.getUTCDate();
+
+  // Get last day of month
+  const lastDayOfMonth = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)
+  ).getUTCDate();
+
+  return {
+    dayOfWeek,
+    isMonday: dayOfWeek === 1,
+    isFriday: dayOfWeek === 5,
+    dayOfMonth,
+    isMonthEnd: dayOfMonth > lastDayOfMonth - 3,
+    isMonthStart: dayOfMonth <= 3,
+  };
+}

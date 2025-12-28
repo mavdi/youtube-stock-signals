@@ -6,6 +6,7 @@ import {
   calculateConfidenceAccuracyCorrelation,
   calculateAccuracyStdDev,
   pearsonCorrelation,
+  getTemporalFeatures,
   type MentionWithOutcome,
 } from '../../lib/features.js';
 
@@ -176,5 +177,68 @@ describe('feature calculations', () => {
       const result = calculateAccuracyStdDev([0.5]);
       expect(result).toBeNull();
     });
+  });
+});
+
+describe('getTemporalFeatures', () => {
+  it('should calculate day of week correctly (Sunday = 0)', () => {
+    // 2024-06-16 is a Sunday
+    const features = getTemporalFeatures('2024-06-16');
+    expect(features.dayOfWeek).toBe(0);
+  });
+
+  it('should detect Monday', () => {
+    // 2024-06-17 is a Monday
+    const features = getTemporalFeatures('2024-06-17');
+    expect(features.dayOfWeek).toBe(1);
+    expect(features.isMonday).toBe(true);
+    expect(features.isFriday).toBe(false);
+  });
+
+  it('should detect Friday', () => {
+    // 2024-06-14 is a Friday
+    const features = getTemporalFeatures('2024-06-14');
+    expect(features.dayOfWeek).toBe(5);
+    expect(features.isMonday).toBe(false);
+    expect(features.isFriday).toBe(true);
+  });
+
+  it('should calculate day of month', () => {
+    const features = getTemporalFeatures('2024-06-15');
+    expect(features.dayOfMonth).toBe(15);
+  });
+
+  it('should detect month start (first 3 days)', () => {
+    expect(getTemporalFeatures('2024-06-01').isMonthStart).toBe(true);
+    expect(getTemporalFeatures('2024-06-03').isMonthStart).toBe(true);
+    expect(getTemporalFeatures('2024-06-04').isMonthStart).toBe(false);
+  });
+
+  it('should detect month end (last 3 days)', () => {
+    // June has 30 days
+    expect(getTemporalFeatures('2024-06-28').isMonthEnd).toBe(true);
+    expect(getTemporalFeatures('2024-06-30').isMonthEnd).toBe(true);
+    expect(getTemporalFeatures('2024-06-27').isMonthEnd).toBe(false);
+  });
+
+  it('should handle month end for 31-day months', () => {
+    // July has 31 days
+    expect(getTemporalFeatures('2024-07-29').isMonthEnd).toBe(true);
+    expect(getTemporalFeatures('2024-07-31').isMonthEnd).toBe(true);
+    expect(getTemporalFeatures('2024-07-28').isMonthEnd).toBe(false);
+  });
+
+  it('should handle February in leap year', () => {
+    // 2024 is a leap year, Feb has 29 days
+    expect(getTemporalFeatures('2024-02-27').isMonthEnd).toBe(true);
+    expect(getTemporalFeatures('2024-02-29').isMonthEnd).toBe(true);
+    expect(getTemporalFeatures('2024-02-26').isMonthEnd).toBe(false);
+  });
+
+  it('should handle February in non-leap year', () => {
+    // 2023 is not a leap year, Feb has 28 days
+    expect(getTemporalFeatures('2023-02-26').isMonthEnd).toBe(true);
+    expect(getTemporalFeatures('2023-02-28').isMonthEnd).toBe(true);
+    expect(getTemporalFeatures('2023-02-25').isMonthEnd).toBe(false);
   });
 });
