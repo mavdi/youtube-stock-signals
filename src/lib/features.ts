@@ -120,3 +120,31 @@ export function getTemporalFeatures(mentionDate: string): TemporalFeatures {
     isMonthStart: dayOfMonth <= 3,
   };
 }
+
+/**
+ * Calculate daily returns from an array of prices.
+ * Returns (price[i] - price[i-1]) / price[i-1] for each consecutive pair.
+ */
+export function calculateDailyReturns(prices: number[]): number[] {
+  if (prices.length < 2) return [];
+
+  const returns: number[] = [];
+  for (let i = 1; i < prices.length; i++) {
+    const ret = (prices[i] - prices[i - 1]) / prices[i - 1];
+    returns.push(ret);
+  }
+  return returns;
+}
+
+/**
+ * Calculate sample standard deviation.
+ * Uses n-1 denominator (Bessel's correction).
+ */
+export function standardDeviation(values: number[]): number {
+  const n = values.length;
+  if (n < 2) return 0;
+
+  const mean = values.reduce((a, b) => a + b, 0) / n;
+  const variance = values.reduce((sum, v) => sum + Math.pow(v - mean, 2), 0) / (n - 1);
+  return Math.sqrt(variance);
+}

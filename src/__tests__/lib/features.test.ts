@@ -7,6 +7,8 @@ import {
   calculateAccuracyStdDev,
   pearsonCorrelation,
   getTemporalFeatures,
+  calculateDailyReturns,
+  standardDeviation,
   type MentionWithOutcome,
 } from '../../lib/features.js';
 
@@ -240,5 +242,47 @@ describe('getTemporalFeatures', () => {
     expect(getTemporalFeatures('2023-02-26').isMonthEnd).toBe(true);
     expect(getTemporalFeatures('2023-02-28').isMonthEnd).toBe(true);
     expect(getTemporalFeatures('2023-02-25').isMonthEnd).toBe(false);
+  });
+});
+
+describe('calculateDailyReturns', () => {
+  it('should calculate returns from price array', () => {
+    const prices = [100, 102, 101, 105];
+    const returns = calculateDailyReturns(prices);
+
+    expect(returns).toHaveLength(3);
+    expect(returns[0]).toBeCloseTo(0.02, 4);    // (102-100)/100
+    expect(returns[1]).toBeCloseTo(-0.0098, 4); // (101-102)/102
+    expect(returns[2]).toBeCloseTo(0.0396, 4);  // (105-101)/101
+  });
+
+  it('should return empty array for single price', () => {
+    expect(calculateDailyReturns([100])).toEqual([]);
+  });
+
+  it('should return empty array for empty input', () => {
+    expect(calculateDailyReturns([])).toEqual([]);
+  });
+});
+
+describe('standardDeviation', () => {
+  it('should calculate sample standard deviation', () => {
+    // Values: 2, 4, 4, 4, 5, 5, 7, 9
+    // Mean: 5, Sum of squared diffs: 32, Sample variance (n-1): 32/7 = 4.571
+    // Sample StdDev: sqrt(4.571) = 2.138
+    const values = [2, 4, 4, 4, 5, 5, 7, 9];
+    expect(standardDeviation(values)).toBeCloseTo(2.138, 2);
+  });
+
+  it('should return 0 for single value', () => {
+    expect(standardDeviation([5])).toBe(0);
+  });
+
+  it('should return 0 for empty array', () => {
+    expect(standardDeviation([])).toBe(0);
+  });
+
+  it('should return 0 for identical values', () => {
+    expect(standardDeviation([5, 5, 5, 5])).toBe(0);
   });
 });
