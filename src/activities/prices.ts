@@ -1,11 +1,27 @@
 import { fetchPriceRangeOHLCV } from './tiingo.js';
 import type { DbActivities } from './db.js';
+import { getDatabase } from '../lib/db.js';
 
 export interface BackfillResult {
   ticker: string;
   fetched: number;
   startDate: string;
   endDate: string;
+}
+
+export interface PriceRow {
+  ticker: string;
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  adjOpen: number;
+  adjHigh: number;
+  adjLow: number;
+  adjClose: number;
+  adjVolume: number;
 }
 
 export interface PriceActivities {
@@ -73,4 +89,31 @@ export function createPriceActivities(db: DbActivities): PriceActivities {
       return backfillPricesForTicker(ticker, startDate, endDate, db);
     },
   };
+}
+
+/**
+ * Get all prices for a ticker within a date range (inclusive).
+ * Returns prices ordered by date ascending.
+ */
+export async function getPriceRange(
+  ticker: string,
+  startDate: string,
+  endDate: string
+): Promise<PriceRow[]> {
+  const db = getDatabase();
+
+  const rows = db.prepare(`
+    SELECT
+      ticker, date, open, high, low, close, volume,
+      adj_open as adjOpen, adj_high as adjHigh,
+      adj_low as adjLow, adj_close as adjClose,
+      adj_volume as adjVolume
+    FROM prices
+    WHERE ticker = ?
+      AND date >= ?
+      AND date <= ?
+    ORDER BY date ASC
+  `).all(ticker.toUpperCase(), startDate, endDate) as PriceRow[];
+
+  return rows;
 }
