@@ -2,6 +2,7 @@ import { executeChild, log } from '@temporalio/workflow';
 import { dailyPriceSyncWorkflow, type DailySyncResult } from './dailyPriceSync.js';
 import { dailyValidationWorkflow, type ValidationReport } from './dailyValidation.js';
 import { dailyAggregationsWorkflow, type AggregationsReport } from './dailyAggregations.js';
+import { dailyFeatureBuildWorkflow, type FeatureBuildReport } from './dailyFeatureBuild.js';
 
 /**
  * Extract root cause message from nested Temporal errors.
@@ -26,6 +27,7 @@ export interface DailyPipelineReport {
   priceSync: DailySyncResult | null;
   validation: ValidationReport | null;
   aggregations: AggregationsReport | null;
+  featureBuild: FeatureBuildReport | null;
   success: boolean;
   error?: string;
 }
@@ -40,6 +42,7 @@ export async function dailyPipelineWorkflow(
     priceSync: null,
     validation: null,
     aggregations: null,
+    featureBuild: null,
     success: false,
   };
 
@@ -51,9 +54,9 @@ export async function dailyPipelineWorkflow(
       workflowId: `daily-price-sync-${date}`,
     });
 
-    // Skip validation if price sync was skipped (weekend)
+    // Skip remaining phases if price sync was skipped (weekend)
     if (report.priceSync.skipped) {
-      log.info('Skipping validation (price sync skipped)', { reason: report.priceSync.skipReason });
+      log.info('Skipping remaining phases (price sync skipped)', { reason: report.priceSync.skipReason });
       report.success = true;
       return report;
     }
@@ -72,12 +75,20 @@ export async function dailyPipelineWorkflow(
       workflowId: `daily-aggregations-${date}`,
     });
 
+    // Phase 4: Feature Build (E5.8)
+    log.info('Phase 4: Feature Build');
+    report.featureBuild = await executeChild(dailyFeatureBuildWorkflow, {
+      args: [date],
+      workflowId: `daily-feature-build-${date}`,
+    });
+
     report.success = true;
     log.info('Daily pipeline completed successfully', {
       priceSyncTickers: report.priceSync.tickerCount,
       validationMentions: report.validation.mentionsProcessed,
       aggregationsChannels: report.aggregations?.channelsProcessed ?? 0,
       aggregationsTickers: report.aggregations?.tickersProcessed ?? 0,
+      featureBuildMentions: report.featureBuild?.mentionsProcessed ?? 0,
     });
   } catch (error) {
     // Extract root cause from Temporal's nested error structure
