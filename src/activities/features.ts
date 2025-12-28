@@ -312,6 +312,44 @@ export async function getChannelTickerCrossFeatures(
   };
 }
 
+export interface MentionForFeatures {
+  mentionId: number;
+  ticker: string;
+  channelId: string;
+  mentionDate: string;
+  sentiment: 'bullish' | 'bearish';
+  confidence: number;
+}
+
+/**
+ * Get mention details needed for feature building.
+ */
+export async function getMentionForFeatures(mentionId: number): Promise<MentionForFeatures | null> {
+  const db = getDatabase();
+
+  const row = db.prepare(`
+    SELECT
+      m.id as mentionId,
+      m.ticker,
+      v.channel_id as channelId,
+      m.mention_date as mentionDate,
+      m.sentiment,
+      m.confidence
+    FROM mentions m
+    JOIN videos v ON m.video_id = v.id
+    WHERE m.id = ?
+  `).get(mentionId) as {
+    mentionId: number;
+    ticker: string;
+    channelId: string;
+    mentionDate: string;
+    sentiment: 'bullish' | 'bearish';
+    confidence: number;
+  } | undefined;
+
+  return row ?? null;
+}
+
 export interface MarketContextFeatures {
   spyReturn7d: number | null;
   spyRealizedVol20d: number | null;

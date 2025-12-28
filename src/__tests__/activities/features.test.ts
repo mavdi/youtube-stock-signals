@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures } from '../../activities/features.js';
+import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures, getMentionForFeatures } from '../../activities/features.js';
 
 describe('getChannelPopulationStats', () => {
   let db: Database.Database;
@@ -406,5 +406,37 @@ describe('getMarketContextFeatures', () => {
     const features = await getMarketContextFeatures('2024-06-15');
 
     expect(features.spyReturn7d).toBeNull();
+  });
+});
+
+describe('getMentionForFeatures', () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = initDatabase(':memory:');
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES (?, ?, datetime('now'))`).run('ch1', 'Test Channel');
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES (?, ?, ?, ?)`).run('v1', 'ch1', 'Test Video', '2024-06-15T10:00:00Z');
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(1, 'v1', 'AAPL', 'bullish', 0.85, '2024-06-15');
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it('should return mention with channel_id and mention_date', async () => {
+    const mention = await getMentionForFeatures(1);
+
+    expect(mention).not.toBeNull();
+    expect(mention!.mentionId).toBe(1);
+    expect(mention!.ticker).toBe('AAPL');
+    expect(mention!.channelId).toBe('ch1');
+    expect(mention!.mentionDate).toBe('2024-06-15');
+    expect(mention!.sentiment).toBe('bullish');
+    expect(mention!.confidence).toBe(0.85);
+  });
+
+  it('should return null for non-existent mention', async () => {
+    const mention = await getMentionForFeatures(999);
+    expect(mention).toBeNull();
   });
 });
