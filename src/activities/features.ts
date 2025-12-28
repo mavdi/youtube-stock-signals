@@ -552,6 +552,22 @@ export async function buildPredictionFeatures(mentionId: number): Promise<Predic
 }
 
 /**
+ * Get all mention IDs that should have features built.
+ * Returns all mentions (for full rebuild approach).
+ */
+export async function getMentionsForFeatureBuild(): Promise<number[]> {
+  const db = getDatabase();
+
+  const rows = db.prepare(`
+    SELECT id FROM mentions
+    WHERE mention_date IS NOT NULL
+    ORDER BY mention_date DESC
+  `).all() as Array<{ id: number }>;
+
+  return rows.map(r => r.id);
+}
+
+/**
  * Save or update prediction features.
  */
 export async function savePredictionFeatures(features: PredictionFeatures): Promise<void> {

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures, getMentionForFeatures, getOutcomesForMention, buildPredictionFeatures, savePredictionFeatures, type PredictionFeatures } from '../../activities/features.js';
+import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures, getMentionForFeatures, getOutcomesForMention, buildPredictionFeatures, savePredictionFeatures, getMentionsForFeatureBuild, type PredictionFeatures } from '../../activities/features.js';
 
 describe('getChannelPopulationStats', () => {
   let db: Database.Database;
@@ -649,5 +649,50 @@ describe('savePredictionFeatures', () => {
     const row = rows[0] as any;
     expect(row.hit_30d).toBe(0);
     expect(row.channel_accuracy_30d).toBe(0.65);
+  });
+});
+
+describe('getMentionsForFeatureBuild', () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = initDatabase(':memory:');
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES (?, ?, datetime('now'))`).run('ch1', 'Test');
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES (?, ?, ?, ?)`).run('v1', 'ch1', 'Test', '2024-06-15');
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it('should return mention IDs that need features built', async () => {
+    // Insert mentions
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(1, 'v1', 'AAPL', 'bullish', 0.8, '2024-06-15');
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(2, 'v1', 'NVDA', 'bearish', 0.7, '2024-06-15');
+
+    const mentionIds = await getMentionsForFeatureBuild();
+
+    expect(mentionIds).toContain(1);
+    expect(mentionIds).toContain(2);
+  });
+
+  it('should include mentions that already have features (for rebuild)', async () => {
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(1, 'v1', 'AAPL', 'bullish', 0.8, '2024-06-15');
+
+    // Insert existing features
+    db.prepare(`
+      INSERT INTO prediction_features (mention_id, ticker, channel_id, mention_date, mention_confidence, mention_sentiment, features_built_at)
+      VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+    `).run(1, 'AAPL', 'ch1', '2024-06-15', 0.8, 'bullish');
+
+    const mentionIds = await getMentionsForFeatureBuild();
+
+    // Should still include it for rebuild
+    expect(mentionIds).toContain(1);
+  });
+
+  it('should return empty array when no mentions exist', async () => {
+    const mentionIds = await getMentionsForFeatureBuild();
+    expect(mentionIds).toEqual([]);
   });
 });
