@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures, getMentionForFeatures, getOutcomesForMention, buildPredictionFeatures } from '../../activities/features.js';
+import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures, getMentionForFeatures, getOutcomesForMention, buildPredictionFeatures, savePredictionFeatures, type PredictionFeatures } from '../../activities/features.js';
 
 describe('getChannelPopulationStats', () => {
   let db: Database.Database;
@@ -565,5 +565,89 @@ describe('buildPredictionFeatures', () => {
 
   it('should throw for non-existent mention', async () => {
     await expect(buildPredictionFeatures(999)).rejects.toThrow('Mention 999 not found');
+  });
+});
+
+describe('savePredictionFeatures', () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = initDatabase(':memory:');
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES (?, ?, datetime('now'))`).run('ch1', 'Test');
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES (?, ?, ?, ?)`).run('v1', 'ch1', 'Test', '2024-06-15');
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(1, 'v1', 'AAPL', 'bullish', 0.8, '2024-06-15');
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  const sampleFeatures: PredictionFeatures = {
+    mentionId: 1,
+    ticker: 'AAPL',
+    channelId: 'ch1',
+    mentionDate: '2024-06-15',
+    hit7d: 1,
+    hit30d: null,
+    hit90d: null,
+    hit180d: null,
+    channelAccuracy7d: 0.55,
+    channelAccuracy30d: 0.60,
+    channelAccuracy90d: 0.58,
+    channelAccuracyTrend: 0.02,
+    channelVelocityTrend: 1.2,
+    channelAvgConfidence30d: 0.65,
+    channelVideos30d: 20,
+    channelUniqueTickers30d: 10,
+    tickerBullishRatio30d: 0.70,
+    tickerMentionVelocity7d: 2.5,
+    tickerWeightedConfidence30d: 0.65,
+    tickerHitRate30d: 0.55,
+    tickerUniqueChannels30d: 8,
+    mentionConfidence: 0.85,
+    mentionSentiment: 'bullish',
+    channelTickerHitRate7d: null,
+    channelTickerHitRate30d: null,
+    channelTickerHitRate90d: null,
+    channelTickerHitRate180d: null,
+    channelTickerCount: 5,
+    dayOfWeek: 6,
+    isMonday: false,
+    isFriday: false,
+    dayOfMonth: 15,
+    isMonthEnd: false,
+    isMonthStart: false,
+    spyReturn7d: 0.02,
+    spyRealizedVol20d: 0.15,
+    channelIsNew: true,
+    tickerIsNew: false,
+    channelSampleSize: 10,
+    featuresBuiltAt: '2024-06-15T12:00:00Z',
+  };
+
+  it('should insert new feature row', async () => {
+    await savePredictionFeatures(sampleFeatures);
+
+    const row = db.prepare(`SELECT * FROM prediction_features WHERE mention_id = 1`).get() as any;
+
+    expect(row).not.toBeNull();
+    expect(row.ticker).toBe('AAPL');
+    expect(row.channel_accuracy_30d).toBe(0.60);
+    expect(row.hit_7d).toBe(1);
+    expect(row.hit_30d).toBeNull();
+  });
+
+  it('should upsert existing feature row', async () => {
+    await savePredictionFeatures(sampleFeatures);
+
+    const updated = { ...sampleFeatures, hit30d: 0, channelAccuracy30d: 0.65 };
+    await savePredictionFeatures(updated);
+
+    const rows = db.prepare(`SELECT * FROM prediction_features WHERE mention_id = 1`).all();
+    expect(rows).toHaveLength(1);
+
+    const row = rows[0] as any;
+    expect(row.hit_30d).toBe(0);
+    expect(row.channel_accuracy_30d).toBe(0.65);
   });
 });
