@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures } from '../../activities/features.js';
+import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures } from '../../activities/features.js';
 
 describe('getChannelPopulationStats', () => {
   let db: Database.Database;
@@ -339,5 +339,72 @@ describe('getChannelTickerCrossFeatures', () => {
 
     expect(features.channelTickerCount).toBe(0);
     expect(features.channelTickerHitRate30d).toBeNull();
+  });
+});
+
+describe('getMarketContextFeatures', () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = initDatabase(':memory:');
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it('should calculate SPY 7-day return', async () => {
+    // Insert SPY prices
+    db.prepare(`
+      INSERT INTO prices (ticker, date, open, high, low, close, volume, adj_open, adj_high, adj_low, adj_close, adj_volume, fetched_at)
+      VALUES (?, ?, 100, 105, 99, 100, 1000000, 100, 105, 99, ?, 1000000, datetime('now'))
+    `).run('SPY', '2024-06-07', 500);
+    db.prepare(`
+      INSERT INTO prices (ticker, date, open, high, low, close, volume, adj_open, adj_high, adj_low, adj_close, adj_volume, fetched_at)
+      VALUES (?, ?, 100, 105, 99, 100, 1000000, 100, 105, 99, ?, 1000000, datetime('now'))
+    `).run('SPY', '2024-06-14', 510);
+
+    const features = await getMarketContextFeatures('2024-06-15');
+
+    expect(features.spyReturn7d).toBeCloseTo(0.02, 4); // (510-500)/500 = 2%
+  });
+
+  it('should calculate SPY realized volatility', async () => {
+    // Insert 25 days of SPY prices
+    const basePrice = 500;
+    for (let i = 0; i < 25; i++) {
+      const date = `2024-06-${String(i + 1).padStart(2, '0')}`;
+      const price = basePrice + (i % 2 === 0 ? 5 : -5); // Alternating +/- 1%
+      db.prepare(`
+        INSERT INTO prices (ticker, date, open, high, low, close, volume, adj_open, adj_high, adj_low, adj_close, adj_volume, fetched_at)
+        VALUES (?, ?, 100, 105, 99, 100, 1000000, 100, 105, 99, ?, 1000000, datetime('now'))
+      `).run('SPY', date, price);
+    }
+
+    const features = await getMarketContextFeatures('2024-06-25');
+
+    expect(features.spyRealizedVol20d).toBeGreaterThan(0);
+    expect(features.spyRealizedVol20d).toBeLessThan(0.5); // Should be annualized
+  });
+
+  it('should return null with insufficient prices for volatility', async () => {
+    // Only 5 prices
+    for (let i = 0; i < 5; i++) {
+      db.prepare(`
+        INSERT INTO prices (ticker, date, open, high, low, close, volume, adj_open, adj_high, adj_low, adj_close, adj_volume, fetched_at)
+        VALUES (?, ?, 100, 105, 99, 100, 1000000, 100, 105, 99, ?, 1000000, datetime('now'))
+      `).run('SPY', `2024-06-${String(10 + i).padStart(2, '0')}`, 500);
+    }
+
+    const features = await getMarketContextFeatures('2024-06-15');
+
+    expect(features.spyRealizedVol20d).toBeNull();
+  });
+
+  it('should return null for SPY return with missing prices', async () => {
+    // No SPY prices
+    const features = await getMarketContextFeatures('2024-06-15');
+
+    expect(features.spyReturn7d).toBeNull();
   });
 });

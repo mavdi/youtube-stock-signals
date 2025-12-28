@@ -1,8 +1,11 @@
 import { getDatabase } from '../lib/db.js';
+import { getPriceAt, getPriceRange } from './prices.js';
+import { calculateDailyReturns, standardDeviation } from '../lib/features.js';
 
 const MAX_FEATURE_AGE_DAYS = 7;
 const MIN_PREDICTIONS_FOR_ESTABLISHED = 20;
 const MIN_PREDICTIONS_FOR_ACCURACY = 20;
+const MIN_PRICES_FOR_VOLATILITY = 15;
 
 export interface ChannelPopulationStats {
   avgAccuracy30d: number;
@@ -306,5 +309,45 @@ export async function getChannelTickerCrossFeatures(
     channelTickerHitRate90d: getHitRate(90),
     channelTickerHitRate180d: getHitRate(180),
     channelTickerCount: totalCount,
+  };
+}
+
+export interface MarketContextFeatures {
+  spyReturn7d: number | null;
+  spyRealizedVol20d: number | null;
+}
+
+/**
+ * Get market context features (SPY return and volatility) as of day before mention.
+ */
+export async function getMarketContextFeatures(
+  mentionDate: string
+): Promise<MarketContextFeatures> {
+  const lookupDate = subtractDays(mentionDate, 1);
+  const lookback7d = subtractDays(mentionDate, 8);
+  const lookback21d = subtractDays(mentionDate, 22);
+
+  // SPY 7-day return
+  const spyPrior = await getPriceAt('SPY', lookback7d);
+  const spyCurrent = await getPriceAt('SPY', lookupDate);
+
+  const spyReturn7d = (spyPrior && spyCurrent)
+    ? (spyCurrent.price - spyPrior.price) / spyPrior.price
+    : null;
+
+  // SPY realized volatility (20-day)
+  const spyPrices = await getPriceRange('SPY', lookback21d, lookupDate);
+
+  let spyRealizedVol20d: number | null = null;
+  if (spyPrices.length >= MIN_PRICES_FOR_VOLATILITY) {
+    const adjCloses = spyPrices.map(p => p.adjClose);
+    const returns = calculateDailyReturns(adjCloses);
+    const stdDev = standardDeviation(returns);
+    spyRealizedVol20d = stdDev * Math.sqrt(252); // Annualize
+  }
+
+  return {
+    spyReturn7d,
+    spyRealizedVol20d,
   };
 }

@@ -117,3 +117,44 @@ export async function getPriceRange(
 
   return rows;
 }
+
+export interface PriceAtResult {
+  price: number;
+  actualDate: string;
+}
+
+/**
+ * Get adjusted close price at or near a given date.
+ * Falls back to closest trading day within 5 days if exact date not found.
+ */
+export async function getPriceAt(
+  ticker: string,
+  date: string
+): Promise<PriceAtResult | null> {
+  const db = getDatabase();
+
+  // Try exact date first
+  let row = db.prepare(`
+    SELECT date, adj_close as adjClose
+    FROM prices
+    WHERE ticker = ? AND date = ?
+  `).get(ticker.toUpperCase(), date) as { date: string; adjClose: number } | undefined;
+
+  if (!row) {
+    // Fall back to closest trading day (up to 5 days back)
+    row = db.prepare(`
+      SELECT date, adj_close as adjClose
+      FROM prices
+      WHERE ticker = ? AND date <= ? AND date >= date(?, '-5 days')
+      ORDER BY date DESC
+      LIMIT 1
+    `).get(ticker.toUpperCase(), date, date) as { date: string; adjClose: number } | undefined;
+  }
+
+  if (!row) return null;
+
+  return {
+    price: row.adjClose,
+    actualDate: row.date,
+  };
+}
