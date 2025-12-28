@@ -2,6 +2,7 @@ import { getDatabase } from '../lib/db.js';
 
 const MAX_FEATURE_AGE_DAYS = 7;
 const MIN_PREDICTIONS_FOR_ESTABLISHED = 20;
+const MIN_PREDICTIONS_FOR_ACCURACY = 20;
 
 export interface ChannelPopulationStats {
   avgAccuracy30d: number;
@@ -235,5 +236,75 @@ export async function getTickerFeaturesForPrediction(
     tickerHitRate30d: row.hit_rate_30d,
     tickerUniqueChannels30d: row.unique_channels_30d,
     tickerIsNew: false,
+  };
+}
+
+export interface ChannelTickerCrossFeatures {
+  channelTickerHitRate7d: number | null;
+  channelTickerHitRate30d: number | null;
+  channelTickerHitRate90d: number | null;
+  channelTickerHitRate180d: number | null;
+  channelTickerCount: number;
+}
+
+/**
+ * Get cross features for a specific channel+ticker combination.
+ * Applies maturity filter: only counts outcomes where mention_date + window_days <= asOfDate.
+ */
+export async function getChannelTickerCrossFeatures(
+  channelId: string,
+  ticker: string,
+  asOfDate: string
+): Promise<ChannelTickerCrossFeatures> {
+  const db = getDatabase();
+
+  // Get counts and hits for all windows with maturity filter
+  const results = db.prepare(`
+    SELECT
+      o.window_days,
+      COUNT(*) as count,
+      SUM(o.hit) as hits
+    FROM outcomes o
+    JOIN mentions m ON o.mention_id = m.id
+    JOIN videos v ON m.video_id = v.id
+    WHERE v.channel_id = ?
+      AND UPPER(m.ticker) = UPPER(?)
+      AND o.mention_date < ?
+      AND date(o.mention_date, '+' || o.window_days || ' days') <= ?
+    GROUP BY o.window_days
+  `).all(channelId, ticker, asOfDate, asOfDate) as Array<{
+    window_days: number;
+    count: number;
+    hits: number;
+  }>;
+
+  const byWindow = new Map(results.map(r => [r.window_days, r]));
+
+  function getHitRate(windowDays: number): number | null {
+    const data = byWindow.get(windowDays);
+    if (!data || data.count < MIN_PREDICTIONS_FOR_ACCURACY) return null;
+    return data.hits / data.count;
+  }
+
+  // Count unique mentions (not outcomes) to avoid double counting across windows
+  const countResult = db.prepare(`
+    SELECT COUNT(DISTINCT m.id) as total
+    FROM mentions m
+    JOIN videos v ON m.video_id = v.id
+    JOIN outcomes o ON o.mention_id = m.id
+    WHERE v.channel_id = ?
+      AND UPPER(m.ticker) = UPPER(?)
+      AND o.mention_date < ?
+      AND date(o.mention_date, '+' || o.window_days || ' days') <= ?
+  `).get(channelId, ticker, asOfDate, asOfDate) as { total: number } | undefined;
+
+  const totalCount = countResult?.total ?? 0;
+
+  return {
+    channelTickerHitRate7d: getHitRate(7),
+    channelTickerHitRate30d: getHitRate(30),
+    channelTickerHitRate90d: getHitRate(90),
+    channelTickerHitRate180d: getHitRate(180),
+    channelTickerCount: totalCount,
   };
 }

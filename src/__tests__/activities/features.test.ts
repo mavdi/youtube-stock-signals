@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction } from '../../activities/features.js';
+import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures } from '../../activities/features.js';
 
 describe('getChannelPopulationStats', () => {
   let db: Database.Database;
@@ -259,5 +259,85 @@ describe('getTickerFeaturesForPrediction', () => {
 
     expect(features.tickerIsNew).toBe(true);
     expect(features.tickerBullishRatio30d).toBeCloseTo(0.50, 2);
+  });
+});
+
+describe('getChannelTickerCrossFeatures', () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = initDatabase(':memory:');
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES (?, ?, datetime('now'))`).run('ch1', 'Test Channel');
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES (?, ?, ?, ?)`).run('v1', 'ch1', 'Test', '2024-01-01');
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it('should calculate hit rates per window with sufficient samples', async () => {
+    // Insert 25 mentions with outcomes
+    for (let i = 0; i < 25; i++) {
+      const mentionDate = `2024-03-${String(i + 1).padStart(2, '0')}`;
+      db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(i + 1, 'v1', 'AAPL', 'bullish', 0.8, mentionDate);
+
+      // 7d: 20 hits (80%)
+      db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(i + 1, 7, i < 20 ? 1 : 0, 0.05, 'validated', mentionDate, mentionDate);
+
+      // 30d: 15 hits (60%)
+      db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(i + 1, 30, i < 15 ? 1 : 0, 0.05, 'validated', mentionDate, mentionDate);
+    }
+
+    const features = await getChannelTickerCrossFeatures('ch1', 'AAPL', '2024-06-15');
+
+    expect(features.channelTickerHitRate7d).toBeCloseTo(0.80, 2);
+    expect(features.channelTickerHitRate30d).toBeCloseTo(0.60, 2);
+    expect(features.channelTickerCount).toBe(25);
+  });
+
+  it('should return null for windows with insufficient samples', async () => {
+    // Only 10 mentions
+    for (let i = 0; i < 10; i++) {
+      db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(i + 1, 'v1', 'AAPL', 'bullish', 0.8, '2024-03-01');
+      db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(i + 1, 30, 1, 0.05, 'validated', '2024-03-01', '2024-03-31');
+    }
+
+    const features = await getChannelTickerCrossFeatures('ch1', 'AAPL', '2024-06-15');
+
+    expect(features.channelTickerHitRate30d).toBeNull(); // < 20 samples
+    expect(features.channelTickerCount).toBe(10);
+  });
+
+  it('should only count mature outcomes', async () => {
+    // 20 mature outcomes (from March)
+    for (let i = 0; i < 20; i++) {
+      db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(i + 1, 'v1', 'AAPL', 'bullish', 0.8, '2024-03-01');
+      db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(i + 1, 30, 1, 0.05, 'validated', '2024-03-01', '2024-03-31');
+    }
+
+    // 10 immature outcomes (from June - not mature by June 15)
+    for (let i = 20; i < 30; i++) {
+      db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(i + 1, 'v1', 'AAPL', 'bullish', 0.8, '2024-06-01');
+      db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(i + 1, 30, 0, 0.05, 'validated', '2024-06-01', '2024-07-01');
+    }
+
+    const features = await getChannelTickerCrossFeatures('ch1', 'AAPL', '2024-06-15');
+
+    // Should only count the 20 mature outcomes
+    expect(features.channelTickerCount).toBe(20);
+    expect(features.channelTickerHitRate30d).toBeCloseTo(1.0, 2); // 20/20
+  });
+
+  it('should not count outcomes from after asOfDate', async () => {
+    // Outcomes with mention_date AFTER asOfDate
+    for (let i = 0; i < 25; i++) {
+      db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(i + 1, 'v1', 'AAPL', 'bullish', 0.8, '2024-07-01');
+      db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(i + 1, 30, 1, 0.05, 'validated', '2024-07-01', '2024-07-31');
+    }
+
+    const features = await getChannelTickerCrossFeatures('ch1', 'AAPL', '2024-06-15');
+
+    expect(features.channelTickerCount).toBe(0);
+    expect(features.channelTickerHitRate30d).toBeNull();
   });
 });
