@@ -32,6 +32,7 @@ import {
   calculateTickerAggregation,
   getAllChannels,
 } from './activities/aggregations.js';
+import * as featureActivities from './activities/features.js';
 
 /**
  * Validates that all required environment variables are set
@@ -108,6 +109,8 @@ async function run() {
       calculateChannelFeatures,
       calculateTickerAggregation,
       getAllChannels,
+      // Feature activities
+      ...featureActivities,
     },
   });
 
