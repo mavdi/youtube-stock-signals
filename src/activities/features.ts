@@ -1,5 +1,8 @@
 import { getDatabase } from '../lib/db.js';
 
+const MAX_FEATURE_AGE_DAYS = 7;
+const MIN_PREDICTIONS_FOR_ESTABLISHED = 20;
+
 export interface ChannelPopulationStats {
   avgAccuracy30d: number;
   avgVelocityTrend: number;
@@ -70,4 +73,105 @@ export async function getTickerPopulationStats(): Promise<TickerPopulationStats>
     avgWeightedConfidence30d: row?.avg_weighted_confidence_30d ?? 0.5,
     avgHitRate30d: row?.avg_hit_rate_30d ?? 0.5,
   };
+}
+
+export interface ChannelPredictionFeatures {
+  channelAccuracy7d: number | null;
+  channelAccuracy30d: number | null;
+  channelAccuracy90d: number | null;
+  channelAccuracyTrend: number | null;
+  channelVelocityTrend: number | null;
+  channelAvgConfidence30d: number | null;
+  channelVideos30d: number | null;
+  channelUniqueTickers30d: number | null;
+  channelIsNew: boolean;
+  channelSampleSize: number;
+}
+
+/**
+ * Get channel features as of the day BEFORE the mention (no look-ahead).
+ * Returns population priors if no recent snapshot exists.
+ */
+export async function getChannelFeaturesForPrediction(
+  channelId: string,
+  mentionDate: string
+): Promise<ChannelPredictionFeatures> {
+  const db = getDatabase();
+
+  // Look up features from day BEFORE mention
+  const lookupDate = subtractDays(mentionDate, 1);
+  const minDate = subtractDays(lookupDate, MAX_FEATURE_AGE_DAYS);
+
+  // Find closest available snapshot within staleness window
+  const row = db.prepare(`
+    SELECT
+      accuracy_7d, accuracy_30d, accuracy_90d,
+      accuracy_trend, velocity_trend, avg_confidence_30d,
+      videos_30d, unique_tickers_30d
+    FROM channel_features
+    WHERE channel_id = ?
+      AND date <= ?
+      AND date >= ?
+    ORDER BY date DESC
+    LIMIT 1
+  `).get(channelId, lookupDate, minDate) as {
+    accuracy_7d: number | null;
+    accuracy_30d: number | null;
+    accuracy_90d: number | null;
+    accuracy_trend: number | null;
+    velocity_trend: number | null;
+    avg_confidence_30d: number | null;
+    videos_30d: number | null;
+    unique_tickers_30d: number | null;
+  } | undefined;
+
+  // Get sample size for this channel (mature 30d outcomes only)
+  const sampleInfo = db.prepare(`
+    SELECT COUNT(*) as total
+    FROM outcomes o
+    JOIN mentions m ON o.mention_id = m.id
+    JOIN videos v ON m.video_id = v.id
+    WHERE v.channel_id = ?
+      AND o.window_days = 30
+      AND date(o.mention_date, '+30 days') <= ?
+  `).get(channelId, lookupDate) as { total: number };
+
+  const sampleSize = sampleInfo?.total ?? 0;
+  const isNew = !row || sampleSize < MIN_PREDICTIONS_FOR_ESTABLISHED;
+
+  // If no recent snapshot, use population priors
+  if (!row) {
+    const pop = await getChannelPopulationStats();
+    return {
+      channelAccuracy7d: pop.avgAccuracy30d,
+      channelAccuracy30d: pop.avgAccuracy30d,
+      channelAccuracy90d: pop.avgAccuracy30d,
+      channelAccuracyTrend: 0,
+      channelVelocityTrend: pop.avgVelocityTrend,
+      channelAvgConfidence30d: pop.avgConfidence30d,
+      channelVideos30d: 0,
+      channelUniqueTickers30d: 0,
+      channelIsNew: true,
+      channelSampleSize: 0,
+    };
+  }
+
+  return {
+    channelAccuracy7d: row.accuracy_7d,
+    channelAccuracy30d: row.accuracy_30d,
+    channelAccuracy90d: row.accuracy_90d,
+    channelAccuracyTrend: row.accuracy_trend,
+    channelVelocityTrend: row.velocity_trend,
+    channelAvgConfidence30d: row.avg_confidence_30d,
+    channelVideos30d: row.videos_30d,
+    channelUniqueTickers30d: row.unique_tickers_30d,
+    channelIsNew: isNew,
+    channelSampleSize: sampleSize,
+  };
+}
+
+function subtractDays(dateStr: string, days: number): string {
+  const date = new Date(dateStr + 'T12:00:00Z');
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString().split('T')[0];
 }

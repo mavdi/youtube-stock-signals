@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelPopulationStats, getTickerPopulationStats } from '../../activities/features.js';
+import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction } from '../../activities/features.js';
 
 describe('getChannelPopulationStats', () => {
   let db: Database.Database;
@@ -105,5 +105,96 @@ describe('getTickerPopulationStats', () => {
     expect(stats.avgMentionVelocity7d).toBe(1.0);
     expect(stats.avgWeightedConfidence30d).toBe(0.5);
     expect(stats.avgHitRate30d).toBe(0.5);
+  });
+});
+
+describe('getChannelFeaturesForPrediction', () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = initDatabase(':memory:');
+    // Insert a channel
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES (?, ?, datetime('now'))`).run('ch1', 'Test Channel');
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it('should use snapshot from day before mention', async () => {
+    // Insert snapshots for June 13, 14, 15
+    db.prepare(`
+      INSERT INTO channel_features (channel_id, date, accuracy_7d, accuracy_30d, accuracy_90d, accuracy_trend, velocity_trend, avg_confidence_30d, videos_7d, videos_30d, unique_tickers_7d, unique_tickers_30d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 20, 3, 10)
+    `).run('ch1', '2024-06-13', 0.50, 0.55, 0.52, 0.03, 1.1, 0.60);
+    db.prepare(`
+      INSERT INTO channel_features (channel_id, date, accuracy_7d, accuracy_30d, accuracy_90d, accuracy_trend, velocity_trend, avg_confidence_30d, videos_7d, videos_30d, unique_tickers_7d, unique_tickers_30d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 20, 3, 10)
+    `).run('ch1', '2024-06-14', 0.55, 0.60, 0.58, 0.02, 1.2, 0.65);
+    db.prepare(`
+      INSERT INTO channel_features (channel_id, date, accuracy_7d, accuracy_30d, accuracy_90d, accuracy_trend, velocity_trend, avg_confidence_30d, videos_7d, videos_30d, unique_tickers_7d, unique_tickers_30d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 20, 3, 10)
+    `).run('ch1', '2024-06-15', 0.60, 0.65, 0.62, 0.03, 1.3, 0.70);
+
+    const features = await getChannelFeaturesForPrediction('ch1', '2024-06-15');
+
+    // Should use June 14 (day before), NOT June 15
+    expect(features.channelAccuracy30d).toBe(0.60);
+    expect(features.channelAccuracyTrend).toBe(0.02);
+  });
+
+  it('should fallback to most recent within staleness window', async () => {
+    // Only snapshot from 3 days ago
+    db.prepare(`
+      INSERT INTO channel_features (channel_id, date, accuracy_7d, accuracy_30d, accuracy_90d, accuracy_trend, velocity_trend, avg_confidence_30d, videos_7d, videos_30d, unique_tickers_7d, unique_tickers_30d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 20, 3, 10)
+    `).run('ch1', '2024-06-11', 0.55, 0.60, 0.58, 0.02, 1.2, 0.65);
+
+    const features = await getChannelFeaturesForPrediction('ch1', '2024-06-15');
+
+    // Should use June 11 (within 7-day window)
+    expect(features.channelAccuracy30d).toBe(0.60);
+    expect(features.channelIsNew).toBe(true); // No outcomes yet
+  });
+
+  it('should return population priors for stale data', async () => {
+    // Snapshot from 10 days ago (beyond 7-day window)
+    db.prepare(`
+      INSERT INTO channel_features (channel_id, date, accuracy_7d, accuracy_30d, accuracy_90d, accuracy_trend, velocity_trend, avg_confidence_30d, videos_7d, videos_30d, unique_tickers_7d, unique_tickers_30d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 20, 3, 10)
+    `).run('ch1', '2024-06-01', 0.80, 0.85, 0.82, 0.03, 1.5, 0.75);
+
+    // Add another channel with recent data for population stats
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES (?, ?, datetime('now'))`).run('ch2', 'Other Channel');
+    db.prepare(`
+      INSERT INTO channel_features (channel_id, date, accuracy_7d, accuracy_30d, accuracy_90d, accuracy_trend, velocity_trend, avg_confidence_30d, videos_7d, videos_30d, unique_tickers_7d, unique_tickers_30d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 20, 3, 10)
+    `).run('ch2', '2024-06-14', 0.50, 0.50, 0.50, 0.0, 1.0, 0.50);
+
+    const features = await getChannelFeaturesForPrediction('ch1', '2024-06-15');
+
+    // Should use population average (0.50), not stale 85%
+    expect(features.channelAccuracy30d).toBeCloseTo(0.50, 2);
+    expect(features.channelIsNew).toBe(true);
+  });
+
+  it('should set channelIsNew=false when sample size >= 20', async () => {
+    // Insert snapshot
+    db.prepare(`
+      INSERT INTO channel_features (channel_id, date, accuracy_7d, accuracy_30d, accuracy_90d, accuracy_trend, velocity_trend, avg_confidence_30d, videos_7d, videos_30d, unique_tickers_7d, unique_tickers_30d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 20, 3, 10)
+    `).run('ch1', '2024-06-14', 0.55, 0.60, 0.58, 0.02, 1.2, 0.65);
+
+    // Insert video and 25 mature outcomes
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES (?, ?, ?, ?)`).run('v1', 'ch1', 'Test', '2024-01-01');
+    for (let i = 0; i < 25; i++) {
+      db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(i + 1, 'v1', 'AAPL', 'bullish', 0.8, '2024-03-01');
+      db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(i + 1, 30, 1, 0.05, 'validated', '2024-03-01', '2024-03-31');
+    }
+
+    const features = await getChannelFeaturesForPrediction('ch1', '2024-06-15');
+
+    expect(features.channelIsNew).toBe(false);
+    expect(features.channelSampleSize).toBe(25);
   });
 });
