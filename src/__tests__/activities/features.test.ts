@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelPopulationStats } from '../../activities/features.js';
+import { getChannelPopulationStats, getTickerPopulationStats } from '../../activities/features.js';
 
 describe('getChannelPopulationStats', () => {
   let db: Database.Database;
@@ -65,5 +65,45 @@ describe('getChannelPopulationStats', () => {
 
     // Only ch1 has accuracy, so average is just 0.60
     expect(stats.avgAccuracy30d).toBeCloseTo(0.60, 2);
+  });
+});
+
+describe('getTickerPopulationStats', () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = initDatabase(':memory:');
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it('should return averages from latest ticker_aggregations snapshot', async () => {
+    db.prepare(`
+      INSERT INTO ticker_aggregations (ticker, date, bullish_ratio_30d, mention_velocity_7d, weighted_avg_confidence_30d, hit_rate_30d, unique_channels_30d, mention_count_7d, mention_count_30d, unique_channels_7d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 5, 20, 3)
+    `).run('AAPL', '2024-06-14', 0.70, 2.0, 0.65, 0.55, 5);
+
+    db.prepare(`
+      INSERT INTO ticker_aggregations (ticker, date, bullish_ratio_30d, mention_velocity_7d, weighted_avg_confidence_30d, hit_rate_30d, unique_channels_30d, mention_count_7d, mention_count_30d, unique_channels_7d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 5, 20, 3)
+    `).run('NVDA', '2024-06-14', 0.80, 3.0, 0.75, 0.60, 8);
+
+    const stats = await getTickerPopulationStats();
+
+    expect(stats.avgBullishRatio30d).toBeCloseTo(0.75, 2);
+    expect(stats.avgMentionVelocity7d).toBeCloseTo(2.5, 2);
+    expect(stats.avgWeightedConfidence30d).toBeCloseTo(0.70, 2);
+    expect(stats.avgHitRate30d).toBeCloseTo(0.575, 2);
+  });
+
+  it('should return defaults when no data exists', async () => {
+    const stats = await getTickerPopulationStats();
+
+    expect(stats.avgBullishRatio30d).toBe(0.5);
+    expect(stats.avgMentionVelocity7d).toBe(1.0);
+    expect(stats.avgWeightedConfidence30d).toBe(0.5);
+    expect(stats.avgHitRate30d).toBe(0.5);
   });
 });
