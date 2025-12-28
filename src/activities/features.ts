@@ -350,6 +350,26 @@ export async function getMentionForFeatures(mentionId: number): Promise<MentionF
   return row ?? null;
 }
 
+export interface OutcomeForFeatures {
+  windowDays: number;
+  hit: number;
+}
+
+/**
+ * Get outcomes for a mention (for populating targets).
+ */
+export async function getOutcomesForMention(mentionId: number): Promise<OutcomeForFeatures[]> {
+  const db = getDatabase();
+
+  const rows = db.prepare(`
+    SELECT window_days as windowDays, hit
+    FROM outcomes
+    WHERE mention_id = ?
+  `).all(mentionId) as OutcomeForFeatures[];
+
+  return rows;
+}
+
 export interface MarketContextFeatures {
   spyReturn7d: number | null;
   spyRealizedVol20d: number | null;

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures, getMentionForFeatures } from '../../activities/features.js';
+import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures, getMentionForFeatures, getOutcomesForMention } from '../../activities/features.js';
 
 describe('getChannelPopulationStats', () => {
   let db: Database.Database;
@@ -438,5 +438,36 @@ describe('getMentionForFeatures', () => {
   it('should return null for non-existent mention', async () => {
     const mention = await getMentionForFeatures(999);
     expect(mention).toBeNull();
+  });
+});
+
+describe('getOutcomesForMention', () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = initDatabase(':memory:');
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES (?, ?, datetime('now'))`).run('ch1', 'Test');
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES (?, ?, ?, ?)`).run('v1', 'ch1', 'Test', '2024-06-15');
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(1, 'v1', 'AAPL', 'bullish', 0.8, '2024-06-15');
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it('should return all outcomes for a mention', async () => {
+    db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(1, 7, 1, 0.05, 'validated', '2024-06-15', '2024-06-22');
+    db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(1, 30, 0, 0.05, 'validated', '2024-06-15', '2024-07-15');
+
+    const outcomes = await getOutcomesForMention(1);
+
+    expect(outcomes).toHaveLength(2);
+    expect(outcomes.find(o => o.windowDays === 7)?.hit).toBe(1);
+    expect(outcomes.find(o => o.windowDays === 30)?.hit).toBe(0);
+  });
+
+  it('should return empty array for mention with no outcomes', async () => {
+    const outcomes = await getOutcomesForMention(1);
+    expect(outcomes).toEqual([]);
   });
 });
