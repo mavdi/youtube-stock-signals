@@ -458,4 +458,56 @@ describe('database setup', () => {
       expect(indexNames).toContain('idx_ticker_agg_ticker');
     });
   });
+
+  describe('prediction_features table', () => {
+    it('should have prediction_features table with all columns', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const columns = db.prepare(`PRAGMA table_info(prediction_features)`).all() as { name: string }[];
+      const columnNames = columns.map(c => c.name);
+
+      // Core identifiers
+      expect(columnNames).toContain('mention_id');
+      expect(columnNames).toContain('ticker');
+      expect(columnNames).toContain('channel_id');
+      expect(columnNames).toContain('mention_date');
+
+      // Targets
+      expect(columnNames).toContain('hit_7d');
+      expect(columnNames).toContain('hit_30d');
+      expect(columnNames).toContain('hit_90d');
+      expect(columnNames).toContain('hit_180d');
+
+      // Channel features
+      expect(columnNames).toContain('channel_accuracy_7d');
+      expect(columnNames).toContain('channel_accuracy_30d');
+      expect(columnNames).toContain('channel_accuracy_trend');
+      expect(columnNames).toContain('channel_is_new');
+
+      // Ticker features
+      expect(columnNames).toContain('ticker_bullish_ratio_30d');
+      expect(columnNames).toContain('ticker_is_new');
+
+      // Cross features
+      expect(columnNames).toContain('channel_ticker_hit_rate_7d');
+      expect(columnNames).toContain('channel_ticker_hit_rate_30d');
+      expect(columnNames).toContain('channel_ticker_count');
+
+      // Market context
+      expect(columnNames).toContain('spy_return_7d');
+      expect(columnNames).toContain('spy_realized_vol_20d');
+
+      // Metadata
+      expect(columnNames).toContain('features_built_at');
+    });
+
+    it('should have indexes on prediction_features', () => {
+      db = createDatabase(TEST_DB_PATH);
+      const indexes = db.prepare(`PRAGMA index_list(prediction_features)`).all() as { name: string }[];
+      const indexNames = indexes.map(i => i.name);
+
+      expect(indexNames).toContain('idx_pred_features_date');
+      expect(indexNames).toContain('idx_pred_features_ticker');
+      expect(indexNames).toContain('idx_pred_features_channel');
+    });
+  });
 });

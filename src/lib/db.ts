@@ -148,6 +148,75 @@ const SCHEMA = `
     PRIMARY KEY (ticker, date)
   );
 
+  -- Prediction features for ML training
+  CREATE TABLE IF NOT EXISTS prediction_features (
+    mention_id INTEGER PRIMARY KEY,
+    ticker TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    mention_date TEXT NOT NULL,
+
+    -- Targets
+    hit_7d INTEGER,
+    hit_30d INTEGER,
+    hit_90d INTEGER,
+    hit_180d INTEGER,
+
+    -- Channel features
+    channel_accuracy_7d REAL,
+    channel_accuracy_30d REAL,
+    channel_accuracy_90d REAL,
+    channel_accuracy_trend REAL,
+    channel_velocity_trend REAL,
+    channel_avg_confidence_30d REAL,
+    channel_videos_30d INTEGER,
+    channel_unique_tickers_30d INTEGER,
+
+    -- Ticker features
+    ticker_bullish_ratio_30d REAL,
+    ticker_mention_velocity_7d REAL,
+    ticker_weighted_confidence_30d REAL,
+    ticker_hit_rate_30d REAL,
+    ticker_unique_channels_30d INTEGER,
+
+    -- Mention features
+    mention_confidence REAL NOT NULL,
+    mention_sentiment TEXT NOT NULL,
+
+    -- Cross features
+    channel_ticker_hit_rate_7d REAL,
+    channel_ticker_hit_rate_30d REAL,
+    channel_ticker_hit_rate_90d REAL,
+    channel_ticker_hit_rate_180d REAL,
+    channel_ticker_count INTEGER,
+
+    -- Temporal features
+    day_of_week INTEGER,
+    is_monday INTEGER,
+    is_friday INTEGER,
+    day_of_month INTEGER,
+    is_month_end INTEGER,
+    is_month_start INTEGER,
+
+    -- Market context
+    spy_return_7d REAL,
+    spy_realized_vol_20d REAL,
+
+    -- Cold-start indicators
+    channel_is_new INTEGER DEFAULT 0,
+    ticker_is_new INTEGER DEFAULT 0,
+    channel_sample_size INTEGER DEFAULT 0,
+
+    -- Metadata
+    features_built_at TEXT NOT NULL,
+
+    FOREIGN KEY (mention_id) REFERENCES mentions(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_pred_features_date ON prediction_features(mention_date);
+  CREATE INDEX IF NOT EXISTS idx_pred_features_ticker ON prediction_features(ticker);
+  CREATE INDEX IF NOT EXISTS idx_pred_features_channel ON prediction_features(channel_id);
+  CREATE INDEX IF NOT EXISTS idx_pred_features_hit30d ON prediction_features(hit_30d);
+
   -- Valid tickers from Tiingo API
   CREATE TABLE IF NOT EXISTS valid_tickers (
     ticker TEXT PRIMARY KEY,
