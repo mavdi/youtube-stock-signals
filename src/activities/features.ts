@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import { getDatabase } from '../lib/db.js';
 import { getPriceAt, getPriceRange } from './prices.js';
 import { calculateDailyReturns, standardDeviation, getTemporalFeatures } from '../lib/features.js';
@@ -676,4 +677,68 @@ export async function savePredictionFeatures(features: PredictionFeatures): Prom
     channelSampleSize: features.channelSampleSize,
     featuresBuiltAt: features.featuresBuiltAt,
   });
+}
+
+export interface ExportOptions {
+  targetWindow: 7 | 30 | 90 | 180;
+  outputPath: string;
+  minDate?: string;
+  maxDate?: string;
+  onlyComplete?: boolean;
+}
+
+/**
+ * Export prediction features to CSV for ML training.
+ */
+export async function exportTrainingDataset(options: ExportOptions): Promise<number> {
+  const db = getDatabase();
+  const targetColumn = `hit_${options.targetWindow}d`;
+
+  const conditions: string[] = ['1=1'];
+  const params: (string | number)[] = [];
+
+  if (options.onlyComplete) {
+    conditions.push(`${targetColumn} IS NOT NULL`);
+  }
+  if (options.minDate) {
+    conditions.push('mention_date >= ?');
+    params.push(options.minDate);
+  }
+  if (options.maxDate) {
+    conditions.push('mention_date <= ?');
+    params.push(options.maxDate);
+  }
+
+  const query = `
+    SELECT * FROM prediction_features
+    WHERE ${conditions.join(' AND ')}
+    ORDER BY mention_date
+  `;
+
+  const rows = db.prepare(query).all(...params) as Record<string, unknown>[];
+
+  if (rows.length === 0) {
+    fs.writeFileSync(options.outputPath, '');
+    return 0;
+  }
+
+  // Get column names from first row
+  const columns = Object.keys(rows[0]);
+  const header = columns.join(',');
+
+  const lines = rows.map(row => {
+    return columns.map(col => {
+      const val = row[col];
+      if (val === null || val === undefined) return '';
+      if (typeof val === 'string' && (val.includes(',') || val.includes('"'))) {
+        return `"${val.replace(/"/g, '""')}"`;
+      }
+      return String(val);
+    }).join(',');
+  });
+
+  const csv = [header, ...lines].join('\n');
+  fs.writeFileSync(options.outputPath, csv);
+
+  return rows.length;
 }

@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as os from 'os';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures, getMentionForFeatures, getOutcomesForMention, buildPredictionFeatures, savePredictionFeatures, getMentionsForFeatureBuild, type PredictionFeatures } from '../../activities/features.js';
+import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures, getMentionForFeatures, getOutcomesForMention, buildPredictionFeatures, savePredictionFeatures, getMentionsForFeatureBuild, exportTrainingDataset, type PredictionFeatures } from '../../activities/features.js';
 
 describe('getChannelPopulationStats', () => {
   let db: Database.Database;
@@ -694,5 +697,85 @@ describe('getMentionsForFeatureBuild', () => {
   it('should return empty array when no mentions exist', async () => {
     const mentionIds = await getMentionsForFeatureBuild();
     expect(mentionIds).toEqual([]);
+  });
+});
+
+describe('exportTrainingDataset', () => {
+  let db: Database.Database;
+  let tempDir: string;
+
+  beforeEach(() => {
+    db = initDatabase(':memory:');
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'export-test-'));
+
+    // Setup test data
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES (?, ?, datetime('now'))`).run('ch1', 'Test');
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES (?, ?, ?, ?)`).run('v1', 'ch1', 'Test', '2024-06-15');
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(1, 'v1', 'AAPL', 'bullish', 0.8, '2024-06-15');
+
+    // Insert feature row
+    db.prepare(`
+      INSERT INTO prediction_features (
+        mention_id, ticker, channel_id, mention_date,
+        hit_7d, hit_30d, mention_confidence, mention_sentiment,
+        channel_is_new, ticker_is_new, channel_sample_size, features_built_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    `).run(1, 'AAPL', 'ch1', '2024-06-15', 1, 0, 0.8, 'bullish', 0, 0, 25);
+  });
+
+  afterEach(() => {
+    db.close();
+    fs.rmSync(tempDir, { recursive: true });
+  });
+
+  it('should export features to CSV', async () => {
+    const outputPath = path.join(tempDir, 'features.csv');
+
+    const count = await exportTrainingDataset({
+      targetWindow: 30,
+      outputPath,
+    });
+
+    expect(count).toBe(1);
+    expect(fs.existsSync(outputPath)).toBe(true);
+
+    const content = fs.readFileSync(outputPath, 'utf-8');
+    expect(content).toContain('mention_id');
+    expect(content).toContain('AAPL');
+  });
+
+  it('should filter by onlyComplete', async () => {
+    // Add another feature row with null target
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(2, 'v1', 'NVDA', 'bearish', 0.7, '2024-06-16');
+    db.prepare(`
+      INSERT INTO prediction_features (
+        mention_id, ticker, channel_id, mention_date,
+        hit_7d, hit_30d, mention_confidence, mention_sentiment,
+        channel_is_new, ticker_is_new, channel_sample_size, features_built_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    `).run(2, 'NVDA', 'ch1', '2024-06-16', null, null, 0.7, 'bearish', 1, 1, 0);
+
+    const outputPath = path.join(tempDir, 'features-complete.csv');
+
+    const count = await exportTrainingDataset({
+      targetWindow: 30,
+      outputPath,
+      onlyComplete: true,
+    });
+
+    expect(count).toBe(1); // Only the one with hit_30d not null
+  });
+
+  it('should filter by date range', async () => {
+    const outputPath = path.join(tempDir, 'features-range.csv');
+
+    const count = await exportTrainingDataset({
+      targetWindow: 30,
+      outputPath,
+      minDate: '2024-06-01',
+      maxDate: '2024-06-14',
+    });
+
+    expect(count).toBe(0); // Our mention is on 2024-06-15
   });
 });
