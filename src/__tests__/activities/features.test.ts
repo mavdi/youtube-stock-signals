@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
 import { initDatabase, getDatabase } from '../../lib/db.js';
-import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures, getMentionForFeatures, getOutcomesForMention } from '../../activities/features.js';
+import { getChannelPopulationStats, getTickerPopulationStats, getChannelFeaturesForPrediction, getTickerFeaturesForPrediction, getChannelTickerCrossFeatures, getMarketContextFeatures, getMentionForFeatures, getOutcomesForMention, buildPredictionFeatures } from '../../activities/features.js';
 
 describe('getChannelPopulationStats', () => {
   let db: Database.Database;
@@ -469,5 +469,101 @@ describe('getOutcomesForMention', () => {
   it('should return empty array for mention with no outcomes', async () => {
     const outcomes = await getOutcomesForMention(1);
     expect(outcomes).toEqual([]);
+  });
+});
+
+describe('buildPredictionFeatures', () => {
+  let db: Database.Database;
+
+  beforeEach(() => {
+    db = initDatabase(':memory:');
+
+    // Setup channel, video, mention
+    db.prepare(`INSERT INTO channels (id, name, added_at) VALUES (?, ?, datetime('now'))`).run('ch1', 'Test Channel');
+    db.prepare(`INSERT INTO videos (id, channel_id, title, published_at) VALUES (?, ?, ?, ?)`).run('v1', 'ch1', 'Test Video', '2024-06-15T10:00:00Z');
+    db.prepare(`INSERT INTO mentions (id, video_id, ticker, sentiment, confidence, extracted_at, mention_date) VALUES (?, ?, ?, ?, ?, datetime('now'), ?)`).run(1, 'v1', 'AAPL', 'bullish', 0.85, '2024-06-15');
+
+    // Setup channel features (day before)
+    db.prepare(`
+      INSERT INTO channel_features (channel_id, date, accuracy_7d, accuracy_30d, accuracy_90d, accuracy_trend, velocity_trend, avg_confidence_30d, videos_7d, videos_30d, unique_tickers_7d, unique_tickers_30d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 5, 20, 3, 10)
+    `).run('ch1', '2024-06-14', 0.55, 0.60, 0.58, 0.02, 1.2, 0.65);
+
+    // Setup ticker aggregations (day before)
+    db.prepare(`
+      INSERT INTO ticker_aggregations (ticker, date, bullish_ratio_30d, mention_velocity_7d, weighted_avg_confidence_30d, hit_rate_30d, unique_channels_30d, mention_count_7d, mention_count_30d, unique_channels_7d)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 5, 20, 3)
+    `).run('AAPL', '2024-06-14', 0.70, 2.5, 0.65, 0.55, 8);
+
+    // Setup SPY prices for market context
+    db.prepare(`
+      INSERT INTO prices (ticker, date, open, high, low, close, volume, adj_open, adj_high, adj_low, adj_close, adj_volume, fetched_at)
+      VALUES (?, ?, 100, 105, 99, 100, 1000000, 100, 105, 99, ?, 1000000, datetime('now'))
+    `).run('SPY', '2024-06-07', 500);
+    db.prepare(`
+      INSERT INTO prices (ticker, date, open, high, low, close, volume, adj_open, adj_high, adj_low, adj_close, adj_volume, fetched_at)
+      VALUES (?, ?, 100, 105, 99, 100, 1000000, 100, 105, 99, ?, 1000000, datetime('now'))
+    `).run('SPY', '2024-06-14', 510);
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  it('should build complete feature row', async () => {
+    const features = await buildPredictionFeatures(1);
+
+    // Core identifiers
+    expect(features.mentionId).toBe(1);
+    expect(features.ticker).toBe('AAPL');
+    expect(features.channelId).toBe('ch1');
+    expect(features.mentionDate).toBe('2024-06-15');
+
+    // Channel features (from day before)
+    expect(features.channelAccuracy30d).toBe(0.60);
+    expect(features.channelAccuracyTrend).toBe(0.02);
+
+    // Ticker features (from day before)
+    expect(features.tickerBullishRatio30d).toBe(0.70);
+
+    // Mention features
+    expect(features.mentionConfidence).toBe(0.85);
+    expect(features.mentionSentiment).toBe('bullish');
+
+    // Temporal features (June 15, 2024 is a Saturday)
+    expect(features.dayOfWeek).toBe(6);
+    expect(features.isMonday).toBe(false);
+    expect(features.isFriday).toBe(false);
+
+    // Market context
+    expect(features.spyReturn7d).toBeCloseTo(0.02, 4);
+
+    // Cold-start
+    expect(features.channelIsNew).toBe(true); // No outcomes yet
+    expect(features.tickerIsNew).toBe(false);
+
+    // Targets (no outcomes yet)
+    expect(features.hit7d).toBeNull();
+    expect(features.hit30d).toBeNull();
+
+    // Metadata
+    expect(features.featuresBuiltAt).toBeDefined();
+  });
+
+  it('should include outcomes as targets when available', async () => {
+    // Add outcomes
+    db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(1, 7, 1, 0.05, 'validated', '2024-06-15', '2024-06-22');
+    db.prepare(`INSERT INTO outcomes (mention_id, window_days, hit, threshold_used, status, mention_date, window_date, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`).run(1, 30, 0, 0.05, 'validated', '2024-06-15', '2024-07-15');
+
+    const features = await buildPredictionFeatures(1);
+
+    expect(features.hit7d).toBe(1);
+    expect(features.hit30d).toBe(0);
+    expect(features.hit90d).toBeNull();
+    expect(features.hit180d).toBeNull();
+  });
+
+  it('should throw for non-existent mention', async () => {
+    await expect(buildPredictionFeatures(999)).rejects.toThrow('Mention 999 not found');
   });
 });

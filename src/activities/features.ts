@@ -1,6 +1,6 @@
 import { getDatabase } from '../lib/db.js';
 import { getPriceAt, getPriceRange } from './prices.js';
-import { calculateDailyReturns, standardDeviation } from '../lib/features.js';
+import { calculateDailyReturns, standardDeviation, getTemporalFeatures } from '../lib/features.js';
 
 const MAX_FEATURE_AGE_DAYS = 7;
 const MIN_PREDICTIONS_FOR_ESTABLISHED = 20;
@@ -407,5 +407,146 @@ export async function getMarketContextFeatures(
   return {
     spyReturn7d,
     spyRealizedVol20d,
+  };
+}
+
+export interface PredictionFeatures {
+  mentionId: number;
+  ticker: string;
+  channelId: string;
+  mentionDate: string;
+
+  // Targets
+  hit7d: number | null;
+  hit30d: number | null;
+  hit90d: number | null;
+  hit180d: number | null;
+
+  // Channel features
+  channelAccuracy7d: number | null;
+  channelAccuracy30d: number | null;
+  channelAccuracy90d: number | null;
+  channelAccuracyTrend: number | null;
+  channelVelocityTrend: number | null;
+  channelAvgConfidence30d: number | null;
+  channelVideos30d: number | null;
+  channelUniqueTickers30d: number | null;
+
+  // Ticker features
+  tickerBullishRatio30d: number | null;
+  tickerMentionVelocity7d: number | null;
+  tickerWeightedConfidence30d: number | null;
+  tickerHitRate30d: number | null;
+  tickerUniqueChannels30d: number | null;
+
+  // Mention features
+  mentionConfidence: number;
+  mentionSentiment: 'bullish' | 'bearish';
+
+  // Cross features
+  channelTickerHitRate7d: number | null;
+  channelTickerHitRate30d: number | null;
+  channelTickerHitRate90d: number | null;
+  channelTickerHitRate180d: number | null;
+  channelTickerCount: number;
+
+  // Temporal features
+  dayOfWeek: number;
+  isMonday: boolean;
+  isFriday: boolean;
+  dayOfMonth: number;
+  isMonthEnd: boolean;
+  isMonthStart: boolean;
+
+  // Market context
+  spyReturn7d: number | null;
+  spyRealizedVol20d: number | null;
+
+  // Cold-start indicators
+  channelIsNew: boolean;
+  tickerIsNew: boolean;
+  channelSampleSize: number;
+
+  // Metadata
+  featuresBuiltAt: string;
+}
+
+/**
+ * Build complete feature row for a mention.
+ */
+export async function buildPredictionFeatures(mentionId: number): Promise<PredictionFeatures> {
+  const mention = await getMentionForFeatures(mentionId);
+  if (!mention) {
+    throw new Error(`Mention ${mentionId} not found`);
+  }
+
+  const outcomes = await getOutcomesForMention(mentionId);
+  const outcomeMap = new Map(outcomes.map(o => [o.windowDays, o.hit]));
+
+  const channelFeatures = await getChannelFeaturesForPrediction(mention.channelId, mention.mentionDate);
+  const tickerFeatures = await getTickerFeaturesForPrediction(mention.ticker, mention.mentionDate);
+  const crossFeatures = await getChannelTickerCrossFeatures(mention.channelId, mention.ticker, mention.mentionDate);
+  const temporalFeatures = getTemporalFeatures(mention.mentionDate);
+  const marketFeatures = await getMarketContextFeatures(mention.mentionDate);
+
+  return {
+    mentionId: mention.mentionId,
+    ticker: mention.ticker,
+    channelId: mention.channelId,
+    mentionDate: mention.mentionDate,
+
+    // Targets
+    hit7d: outcomeMap.get(7) ?? null,
+    hit30d: outcomeMap.get(30) ?? null,
+    hit90d: outcomeMap.get(90) ?? null,
+    hit180d: outcomeMap.get(180) ?? null,
+
+    // Channel features
+    channelAccuracy7d: channelFeatures.channelAccuracy7d,
+    channelAccuracy30d: channelFeatures.channelAccuracy30d,
+    channelAccuracy90d: channelFeatures.channelAccuracy90d,
+    channelAccuracyTrend: channelFeatures.channelAccuracyTrend,
+    channelVelocityTrend: channelFeatures.channelVelocityTrend,
+    channelAvgConfidence30d: channelFeatures.channelAvgConfidence30d,
+    channelVideos30d: channelFeatures.channelVideos30d,
+    channelUniqueTickers30d: channelFeatures.channelUniqueTickers30d,
+
+    // Ticker features
+    tickerBullishRatio30d: tickerFeatures.tickerBullishRatio30d,
+    tickerMentionVelocity7d: tickerFeatures.tickerMentionVelocity7d,
+    tickerWeightedConfidence30d: tickerFeatures.tickerWeightedConfidence30d,
+    tickerHitRate30d: tickerFeatures.tickerHitRate30d,
+    tickerUniqueChannels30d: tickerFeatures.tickerUniqueChannels30d,
+
+    // Mention features
+    mentionConfidence: mention.confidence,
+    mentionSentiment: mention.sentiment,
+
+    // Cross features
+    channelTickerHitRate7d: crossFeatures.channelTickerHitRate7d,
+    channelTickerHitRate30d: crossFeatures.channelTickerHitRate30d,
+    channelTickerHitRate90d: crossFeatures.channelTickerHitRate90d,
+    channelTickerHitRate180d: crossFeatures.channelTickerHitRate180d,
+    channelTickerCount: crossFeatures.channelTickerCount,
+
+    // Temporal features
+    dayOfWeek: temporalFeatures.dayOfWeek,
+    isMonday: temporalFeatures.isMonday,
+    isFriday: temporalFeatures.isFriday,
+    dayOfMonth: temporalFeatures.dayOfMonth,
+    isMonthEnd: temporalFeatures.isMonthEnd,
+    isMonthStart: temporalFeatures.isMonthStart,
+
+    // Market context
+    spyReturn7d: marketFeatures.spyReturn7d,
+    spyRealizedVol20d: marketFeatures.spyRealizedVol20d,
+
+    // Cold-start indicators
+    channelIsNew: channelFeatures.channelIsNew,
+    tickerIsNew: tickerFeatures.tickerIsNew,
+    channelSampleSize: channelFeatures.channelSampleSize,
+
+    // Metadata
+    featuresBuiltAt: new Date().toISOString(),
   };
 }
