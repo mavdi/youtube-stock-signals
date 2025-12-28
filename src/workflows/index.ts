@@ -13,3 +13,4 @@ export { dailyValidationWorkflow, type ValidationReport } from './dailyValidatio
 export { dailyPipelineWorkflow, type DailyPipelineReport } from './dailyPipeline.js';
 export { dailyAggregationsWorkflow, type AggregationsReport } from './dailyAggregations.js';
 export { rebuildAggregationsWorkflow, getDateRange, type RebuildAggregationsReport } from './rebuildAggregations.js';
+export { dailyFeatureBuildWorkflow, type FeatureBuildReport } from './dailyFeatureBuild.js';
