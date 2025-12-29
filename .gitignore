@@ -1,9 +1,26 @@
 node_modules
 dist
+
+# Database
 *.db
+*.db-shm
+*.db-wal
+
+# Environment
 .env
 .env.local
+
+# Git worktrees
 .worktrees/
+
 # Playwright
 playwright-report/
 test-results/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+
+# Marimo notebooks
+__marimo__/

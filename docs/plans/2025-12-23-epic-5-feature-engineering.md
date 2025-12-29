@@ -56,8 +56,11 @@ CREATE TABLE IF NOT EXISTS prediction_features (
   mention_confidence REAL NOT NULL,
   mention_sentiment TEXT NOT NULL,  -- 'bullish' or 'bearish'
 
-  -- Cross features (this channel on this ticker)
-  channel_ticker_hit_rate REAL,
+  -- Cross features (this channel on this ticker, per window)
+  channel_ticker_hit_rate_7d REAL,
+  channel_ticker_hit_rate_30d REAL,
+  channel_ticker_hit_rate_90d REAL,
+  channel_ticker_hit_rate_180d REAL,
   channel_ticker_count INTEGER,
 
   -- Temporal features
@@ -69,8 +72,13 @@ CREATE TABLE IF NOT EXISTS prediction_features (
   is_month_start INTEGER,    -- 1/0 (first 3 days)
 
   -- Market context features
-  spy_return_7d REAL,        -- SPY return in 7 days prior
-  vxx_close REAL,            -- VXX close on day before mention
+  spy_return_7d REAL,           -- SPY return in 7 days prior
+  spy_realized_vol_20d REAL,    -- SPY 20-day realized volatility (annualized)
+
+  -- Cold-start indicator features
+  channel_is_new INTEGER DEFAULT 0,    -- 1 if channel has < MIN_PREDICTIONS outcomes
+  ticker_is_new INTEGER DEFAULT 0,     -- 1 if ticker has no prior aggregations
+  channel_sample_size INTEGER DEFAULT 0,  -- Number of outcomes for this channel
 
   -- Metadata
   features_built_at TEXT NOT NULL,
@@ -120,8 +128,11 @@ export interface PredictionFeatures {
   mentionConfidence: number;
   mentionSentiment: 'bullish' | 'bearish';
 
-  // Cross features
-  channelTickerHitRate: number | null;
+  // Cross features (per-window for training flexibility)
+  channelTickerHitRate7d: number | null;
+  channelTickerHitRate30d: number | null;
+  channelTickerHitRate90d: number | null;
+  channelTickerHitRate180d: number | null;
   channelTickerCount: number;
 
   // Temporal features
@@ -134,7 +145,12 @@ export interface PredictionFeatures {
 
   // Market context
   spyReturn7d: number | null;
-  vxxClose: number | null;
+  spyRealizedVol20d: number | null;
+
+  // Cold-start indicators
+  channelIsNew: boolean;
+  tickerIsNew: boolean;
+  channelSampleSize: number;
 
   // Metadata
   featuresBuiltAt: string;
@@ -168,16 +184,55 @@ interface ChannelPredictionFeatures {
   channelAvgConfidence30d: number | null;
   channelVideos30d: number | null;
   channelUniqueTickers30d: number | null;
+  // Cold-start indicators
+  channelIsNew: boolean;
+  channelSampleSize: number;
+}
+
+// Maximum age for feature snapshots - older data is considered stale
+const MAX_FEATURE_AGE_DAYS = 7;
+const MIN_PREDICTIONS_FOR_ESTABLISHED = 20;
+
+// Population defaults (cached, refreshed weekly)
+interface PopulationStats {
+  avgAccuracy30d: number;
+  avgVelocityTrend: number;
+  avgConfidence30d: number;
+}
+
+let populationStatsCache: PopulationStats | null = null;
+
+async function getPopulationStats(): Promise<PopulationStats> {
+  if (populationStatsCache) return populationStatsCache;
+
+  const stats = await db.get(`
+    SELECT
+      AVG(accuracy_30d) as avg_accuracy_30d,
+      AVG(velocity_trend) as avg_velocity_trend,
+      AVG(avg_confidence_30d) as avg_confidence_30d
+    FROM channel_features
+    WHERE date = (SELECT MAX(date) FROM channel_features)
+      AND accuracy_30d IS NOT NULL
+  `);
+
+  populationStatsCache = {
+    avgAccuracy30d: stats.avg_accuracy_30d ?? 0.5,
+    avgVelocityTrend: stats.avg_velocity_trend ?? 1.0,
+    avgConfidence30d: stats.avg_confidence_30d ?? 0.5,
+  };
+
+  return populationStatsCache;
 }
 
 async function getChannelFeaturesForPrediction(
   channelId: string,
   mentionDate: string
-): Promise<ChannelPredictionFeatures | null> {
+): Promise<ChannelPredictionFeatures> {
   // Look up features from day BEFORE mention (no look-ahead)
   const lookupDate = subtractDays(mentionDate, 1);
+  const minDate = subtractDays(lookupDate, MAX_FEATURE_AGE_DAYS);
 
-  // Find closest available snapshot (might not have exact date)
+  // Find closest available snapshot within staleness window
   const row = await db.get(`
     SELECT
       accuracy_7d,
@@ -191,11 +246,41 @@ async function getChannelFeaturesForPrediction(
     FROM channel_features
     WHERE channel_id = ?
       AND date <= ?
+      AND date >= ?
     ORDER BY date DESC
     LIMIT 1
+  `, [channelId, lookupDate, minDate]);
+
+  // Get sample size for this channel (for cold-start detection)
+  const sampleInfo = await db.get(`
+    SELECT COUNT(*) as total
+    FROM outcomes o
+    JOIN mentions m ON o.mention_id = m.id
+    JOIN videos v ON m.video_id = v.id
+    WHERE v.channel_id = ?
+      AND o.window_days = 30
+      AND date(o.mention_date, '+30 days') <= ?
   `, [channelId, lookupDate]);
 
-  if (!row) return null;
+  const sampleSize = sampleInfo?.total ?? 0;
+  const isNew = !row || sampleSize < MIN_PREDICTIONS_FOR_ESTABLISHED;
+
+  // If no recent snapshot, use population priors instead of null
+  if (!row) {
+    const pop = await getPopulationStats();
+    return {
+      channelAccuracy7d: pop.avgAccuracy30d,
+      channelAccuracy30d: pop.avgAccuracy30d,
+      channelAccuracy90d: pop.avgAccuracy30d,
+      channelAccuracyTrend: 0,  // No trend for new channels
+      channelVelocityTrend: pop.avgVelocityTrend,
+      channelAvgConfidence30d: pop.avgConfidence30d,
+      channelVideos30d: 0,
+      channelUniqueTickers30d: 0,
+      channelIsNew: true,
+      channelSampleSize: 0,
+    };
+  }
 
   return {
     channelAccuracy7d: row.accuracy_7d,
@@ -206,15 +291,29 @@ async function getChannelFeaturesForPrediction(
     channelAvgConfidence30d: row.avg_confidence_30d,
     channelVideos30d: row.videos_30d,
     channelUniqueTickers30d: row.unique_tickers_30d,
+    channelIsNew: isNew,
+    channelSampleSize: sampleSize,
   };
 }
 ```
+
+### Cold-Start Handling
+
+| Scenario | channelIsNew | channelSampleSize | Feature Values |
+|----------|--------------|-------------------|----------------|
+| No snapshot exists | true | 0 | Population averages |
+| Snapshot exists, n < 20 | true | n | Actual values (but flagged) |
+| Snapshot exists, n >= 20 | false | n | Actual values |
+
+The `channelIsNew` feature lets the ML model learn how much to trust uncertain data.
 
 ### Tests
 
 - Uses snapshot from day before mention
 - Falls back to most recent available if exact date missing
-- Returns null if no snapshots exist before mention
+- Returns population priors (not null) if no snapshots exist
+- `channelIsNew = true` when sample size < 20
+- `channelSampleSize` reflects mature outcomes only
 - No look-ahead: snapshot date < mention date
 
 ---
@@ -241,6 +340,7 @@ async function getTickerFeaturesForPrediction(
   mentionDate: string
 ): Promise<TickerPredictionFeatures | null> {
   const lookupDate = subtractDays(mentionDate, 1);
+  const minDate = subtractDays(lookupDate, MAX_FEATURE_AGE_DAYS);
 
   const row = await db.get(`
     SELECT
@@ -252,10 +352,12 @@ async function getTickerFeaturesForPrediction(
     FROM ticker_aggregations
     WHERE ticker = ?
       AND date <= ?
+      AND date >= ?
     ORDER BY date DESC
     LIMIT 1
-  `, [ticker, lookupDate]);
+  `, [ticker, lookupDate, minDate]);
 
+  // Return null for stale data (same logic as channel features)
   if (!row) return null;
 
   return {
@@ -285,19 +387,29 @@ Capture channel-specific accuracy on specific tickers. Some channels may be bett
 
 ### Implementation
 
+Store all window variants so features match the model being trained (7d model uses 7d cross-features, etc.):
+
 ```typescript
 interface ChannelTickerFeatures {
-  channelTickerHitRate: number | null;
+  channelTickerHitRate7d: number | null;
+  channelTickerHitRate30d: number | null;
+  channelTickerHitRate90d: number | null;
+  channelTickerHitRate180d: number | null;
   channelTickerCount: number;
 }
+
+const MIN_PREDICTIONS_FOR_ACCURACY = 20;  // Same threshold as E4.1
 
 async function getChannelTickerFeatures(
   channelId: string,
   ticker: string,
-  beforeDate: string
+  asOfDate: string  // Renamed for clarity - the date we're "standing on"
 ): Promise<ChannelTickerFeatures> {
-  const result = await db.get(`
+  // Get counts and hits for all windows
+  // CRITICAL: Only include outcomes that were MATURE by asOfDate
+  const results = await db.all(`
     SELECT
+      o.window_days,
       COUNT(*) as count,
       SUM(o.hit) as hits
     FROM outcomes o
@@ -305,32 +417,48 @@ async function getChannelTickerFeatures(
     JOIN videos v ON m.video_id = v.id
     WHERE v.channel_id = ?
       AND m.ticker = ?
-      AND o.window_days = 30
       AND o.mention_date < ?
-  `, [channelId, ticker, beforeDate]);
+      -- CRITICAL: Outcome must have matured before asOfDate
+      AND date(o.mention_date, '+' || o.window_days || ' days') <= ?
+    GROUP BY o.window_days
+  `, [channelId, ticker, asOfDate, asOfDate]);
+
+  const byWindow = new Map(results.map(r => [r.window_days, r]));
+
+  function getHitRate(windowDays: number): number | null {
+    const data = byWindow.get(windowDays);
+    if (!data || data.count < MIN_PREDICTIONS_FOR_ACCURACY) return null;
+    return data.hits / data.count;
+  }
+
+  // Total count across all windows (for sample size indicator)
+  const totalCount = results.reduce((sum, r) => sum + r.count, 0);
 
   return {
-    channelTickerHitRate: result.count > 0
-      ? result.hits / result.count
-      : null,
-    channelTickerCount: result.count ?? 0,
+    channelTickerHitRate7d: getHitRate(7),
+    channelTickerHitRate30d: getHitRate(30),
+    channelTickerHitRate90d: getHitRate(90),
+    channelTickerHitRate180d: getHitRate(180),
+    channelTickerCount: totalCount,
   };
 }
 ```
 
 ### Interpretation
 
-- `channelTickerHitRate`: How accurate is this channel on this specific ticker?
-- `channelTickerCount`: How many times has this channel mentioned this ticker?
+- `channelTickerHitRate{N}d`: How accurate is this channel on this ticker at the N-day horizon?
+- `channelTickerCount`: Total mentions (across all windows) for sample size confidence.
 
-Both are useful: rate shows accuracy, count shows reliability of that rate.
+**Important:** When training a 7d model, use `channelTickerHitRate7d`. When training 30d, use `channelTickerHitRate30d`. Mismatched windows corrupt the signal.
 
 ### Tests
 
-- Rate calculated correctly from historical outcomes
-- Count includes all mentions before date
-- Rate null when count is 0
+- Rate calculated per window from historical outcomes
+- Minimum sample size applied (20 predictions)
+- Rate null when count < 20
+- **Outcome maturity filter**: Only counts outcomes where `mention_date + window_days <= asOfDate`
 - Only uses outcomes before mention date
+- All four windows populated independently
 
 ---
 
@@ -397,12 +525,22 @@ function getTemporalFeatures(mentionDate: string): TemporalFeatures {
 
 Capture market conditions at time of prediction. Market regime may affect prediction accuracy.
 
+### Why Not VXX
+
+Originally planned to use VXX (volatility ETN) as volatility proxy. Problems:
+
+1. **Contango decay** - VXX loses ~50% per year structurally. A price of $20 in 2023 ≠ $20 in 2020.
+2. **Reverse splits** - VXX has had multiple reverse splits, breaking historical comparisons.
+3. **Termination risk** - ETNs can be terminated/reconstructed.
+
+**Solution:** Use **SPY realized volatility** instead - calculated from price data we already have.
+
 ### Implementation
 
 ```typescript
 interface MarketContextFeatures {
-  spyReturn7d: number | null;   // Market momentum
-  vxxClose: number | null;       // Volatility level
+  spyReturn7d: number | null;        // Market momentum
+  spyRealizedVol20d: number | null;  // Realized volatility (annualized)
 }
 
 async function getMarketContextFeatures(
@@ -410,6 +548,7 @@ async function getMarketContextFeatures(
 ): Promise<MarketContextFeatures> {
   const lookupDate = subtractDays(mentionDate, 1);
   const lookback7d = subtractDays(mentionDate, 8);
+  const lookback21d = subtractDays(mentionDate, 22);  // 20 trading days + buffer
 
   // SPY momentum: 7-day return prior to prediction
   const spyPrior = await getPriceAt('SPY', lookback7d);
@@ -419,13 +558,37 @@ async function getMarketContextFeatures(
     ? (spyCurrent.price - spyPrior.price) / spyPrior.price
     : null;
 
-  // VXX level: volatility proxy
-  const vxx = await getPriceAt('VXX', lookupDate);
+  // SPY realized volatility: 20-day standard deviation of returns, annualized
+  const spyPrices = await getPriceRange('SPY', lookback21d, lookupDate);
+
+  let spyRealizedVol20d: number | null = null;
+  if (spyPrices.length >= 15) {  // Need minimum prices for meaningful vol
+    const returns = calculateDailyReturns(spyPrices);
+    const stdDev = standardDeviation(returns);
+    spyRealizedVol20d = stdDev * Math.sqrt(252);  // Annualize
+  }
 
   return {
     spyReturn7d,
-    vxxClose: vxx?.price ?? null,
+    spyRealizedVol20d,
   };
+}
+
+function calculateDailyReturns(prices: Price[]): number[] {
+  const returns: number[] = [];
+  for (let i = 1; i < prices.length; i++) {
+    const ret = (prices[i].adjClose - prices[i-1].adjClose) / prices[i-1].adjClose;
+    returns.push(ret);
+  }
+  return returns;
+}
+
+function standardDeviation(values: number[]): number {
+  const n = values.length;
+  if (n < 2) return 0;
+  const mean = values.reduce((a, b) => a + b, 0) / n;
+  const variance = values.reduce((sum, v) => sum + Math.pow(v - mean, 2), 0) / (n - 1);
+  return Math.sqrt(variance);
 }
 ```
 
@@ -434,14 +597,20 @@ async function getMarketContextFeatures(
 | Feature | High Value | Low Value |
 |---------|------------|-----------|
 | spyReturn7d | Market rallying (bullish bias) | Market falling (bearish bias) |
-| vxxClose | High volatility (uncertainty) | Low volatility (complacency) |
+| spyRealizedVol20d | High volatility (~0.25+ = 25%+) | Low volatility (~0.10 = 10%) |
+
+**Typical ranges for spyRealizedVol20d:**
+- Normal markets: 0.10 - 0.15 (10-15% annualized)
+- Elevated: 0.15 - 0.25 (15-25%)
+- Crisis: 0.25+ (25%+, e.g., March 2020 was 80%+)
 
 ### Tests
 
 - SPY return calculated correctly
+- Realized volatility annualized correctly (multiply by √252)
 - Handles missing price data gracefully
 - Uses day before mention for all lookups
-- VXX fallback to null if not available
+- Minimum 15 prices required for volatility (otherwise null)
 
 ---
 
@@ -726,7 +895,8 @@ async function exportTrainingDataset(options: ExportOptions): Promise<number> {
 
 ```typescript
 // Features for ML (excludes identifiers and targets)
-export const FEATURE_COLUMNS = [
+// Note: Use getFeatureColumnsForWindow() to get window-matched cross features
+export const BASE_FEATURE_COLUMNS = [
   // Channel features
   'channel_accuracy_7d',
   'channel_accuracy_30d',
@@ -744,8 +914,7 @@ export const FEATURE_COLUMNS = [
   'ticker_hit_rate_30d',
   'ticker_unique_channels_30d',
 
-  // Cross features
-  'channel_ticker_hit_rate',
+  // Cross features (window-specific - see getFeatureColumnsForWindow)
   'channel_ticker_count',
 
   // Mention features
@@ -762,8 +931,26 @@ export const FEATURE_COLUMNS = [
 
   // Market context
   'spy_return_7d',
-  'vxx_close',
+  'spy_realized_vol_20d',  // Replaced vxx_close (see E5.6)
+
+  // Cold-start indicators
+  'channel_is_new',
+  'ticker_is_new',
+  'channel_sample_size',
 ] as const;
+
+/**
+ * Get feature columns for a specific target window.
+ * Cross features must match the target window to avoid signal leakage.
+ */
+export function getFeatureColumnsForWindow(
+  targetWindow: 7 | 30 | 90 | 180
+): string[] {
+  return [
+    ...BASE_FEATURE_COLUMNS,
+    `channel_ticker_hit_rate_${targetWindow}d`,  // Window-matched cross feature
+  ];
+}
 
 // Categorical features (need encoding)
 export const CATEGORICAL_FEATURES = ['mention_sentiment'];
@@ -778,12 +965,12 @@ export const TARGET_COLUMNS = ['hit_7d', 'hit_30d', 'hit_90d', 'hit_180d'];
 
 | Phase | Key Deliverables |
 |-------|------------------|
-| E5.1 | `prediction_features` table with all targets |
-| E5.2 | `getChannelFeaturesForPrediction()` - day-before lookup |
-| E5.3 | `getTickerFeaturesForPrediction()` - day-before lookup |
-| E5.4 | `getChannelTickerFeatures()` - rate and count |
+| E5.1 | `prediction_features` table with all targets + per-window cross features |
+| E5.2 | `getChannelFeaturesForPrediction()` - day-before lookup with staleness check |
+| E5.3 | `getTickerFeaturesForPrediction()` - day-before lookup with staleness check |
+| E5.4 | `getChannelTickerFeatures()` - all four window variants + count |
 | E5.5 | `getTemporalFeatures()` - day of week, month patterns |
-| E5.6 | `getMarketContextFeatures()` - SPY momentum, VXX |
+| E5.6 | `getMarketContextFeatures()` - SPY momentum + realized volatility |
 | E5.7 | Normalization strategy (raw storage, normalize in ML) |
 | E5.8 | `buildPredictionFeatures()`, `updatePredictionTargets()` |
 | E5.9 | `exportTrainingDataset()` with filtering options |
@@ -791,10 +978,15 @@ export const TARGET_COLUMNS = ['hit_7d', 'hit_30d', 'hit_90d', 'hit_180d'];
 ## Key Decisions
 
 - **No look-ahead bias**: All features use day-before snapshots
+- **Outcome maturity filter**: Cross features only count outcomes where `mention_date + window_days <= asOfDate`
+- **Staleness check**: MAX_FEATURE_AGE_DAYS = 7, older data triggers population priors
+- **Population priors for cold start**: New channels/tickers get population averages, not nulls
+- **Cold-start indicators**: `channel_is_new`, `ticker_is_new`, `channel_sample_size` let ML learn trust levels
 - **All targets stored**: 7d, 30d, 90d, 180d for model flexibility
+- **Per-window cross features**: `channel_ticker_hit_rate_{7,30,90,180}d` - use window-matched feature
+- **MIN_PREDICTIONS threshold**: Cross features require 20+ predictions (consistent with E4)
+- **SPY realized volatility**: Replaced VXX (has structural decay issues) with 20-day realized vol
 - **Raw storage**: Normalize in ML pipeline, not in feature store
-- **Both rate and count**: For channel-ticker cross features
-- **Market context**: SPY momentum and VXX volatility
 
 ## Execution Order
 
@@ -808,4 +1000,390 @@ export const TARGET_COLUMNS = ['hit_7d', 'hit_30d', 'hit_90d', 'hit_180d'];
 
 - E4: `channel_features` and `ticker_aggregations` tables
 - E3: `outcomes` table for targets
-- E2: Price data for market context features
+- E2: Price data for market context features (SPY prices for volatility calc)
+
+---
+
+## E5.10: Test Suite
+
+### Feature Temporal Integrity Tests
+
+```typescript
+// tests/unit/features/temporal-integrity.test.ts
+
+describe('Feature Temporal Integrity', () => {
+  describe('feature lookup dates', () => {
+    it('should use day-before snapshot for channel features', async () => {
+      const db = await createTestDatabase();
+      const channelId = 'test-channel';
+      const mentionDate = '2024-06-15';
+
+      // Create snapshots for June 13, 14, 15
+      await insertChannelFeatures(db, { channelId, date: '2024-06-13', accuracy30d: 0.55 });
+      await insertChannelFeatures(db, { channelId, date: '2024-06-14', accuracy30d: 0.60 });
+      await insertChannelFeatures(db, { channelId, date: '2024-06-15', accuracy30d: 0.65 });
+
+      const features = await getChannelFeaturesForPrediction(channelId, mentionDate);
+
+      // Should use June 14 (day before), not June 15
+      expect(features.channelAccuracy30d).toBe(0.60);
+    });
+
+    it('should fallback to most recent within staleness window', async () => {
+      const db = await createTestDatabase();
+      const channelId = 'test-channel';
+      const mentionDate = '2024-06-15';
+
+      // Only snapshot from 3 days ago
+      await insertChannelFeatures(db, { channelId, date: '2024-06-11', accuracy30d: 0.55 });
+
+      const features = await getChannelFeaturesForPrediction(channelId, mentionDate);
+
+      // Should use June 11 (within 7-day staleness window)
+      expect(features.channelAccuracy30d).toBe(0.55);
+    });
+
+    it('should return population priors for stale data', async () => {
+      const db = await createTestDatabase();
+      const channelId = 'test-channel';
+      const mentionDate = '2024-06-15';
+
+      // Snapshot from 10 days ago (beyond 7-day window)
+      await insertChannelFeatures(db, { channelId, date: '2024-06-01', accuracy30d: 0.80 });
+
+      // Seed population stats
+      await seedPopulationStats(db, { avgAccuracy30d: 0.50 });
+
+      const features = await getChannelFeaturesForPrediction(channelId, mentionDate);
+
+      // Should use population average, not stale 80%
+      expect(features.channelAccuracy30d).toBeCloseTo(0.50, 2);
+      expect(features.channelIsNew).toBe(true);
+    });
+  });
+
+  describe('no look-ahead guarantee', () => {
+    it('should never use data from mention date or later', async () => {
+      const db = await createTestDatabase();
+      const channelId = 'test-channel';
+      const mentionDate = '2024-06-15';
+
+      // Insert features with future knowledge
+      await insertChannelFeatures(db, { channelId, date: '2024-06-15', accuracy30d: 0.90 });
+      await insertChannelFeatures(db, { channelId, date: '2024-06-16', accuracy30d: 0.95 });
+      await insertChannelFeatures(db, { channelId, date: '2024-06-14', accuracy30d: 0.55 });
+
+      const features = await getChannelFeaturesForPrediction(channelId, mentionDate);
+
+      // Must use June 14, never June 15 or 16
+      expect(features.channelAccuracy30d).toBe(0.55);
+    });
+  });
+});
+```
+
+### Cold-Start Handling Tests
+
+```typescript
+// tests/unit/features/cold-start.test.ts
+
+describe('Cold-Start Handling', () => {
+  describe('new channels', () => {
+    it('should flag channels with no snapshot as new', async () => {
+      const db = await createTestDatabase();
+      await seedPopulationStats(db, { avgAccuracy30d: 0.50 });
+
+      const features = await getChannelFeaturesForPrediction('new-channel', '2024-06-15');
+
+      expect(features.channelIsNew).toBe(true);
+      expect(features.channelSampleSize).toBe(0);
+      expect(features.channelAccuracy30d).toBeCloseTo(0.50, 2);  // Population prior
+    });
+
+    it('should flag channels with small sample as new', async () => {
+      const db = await createTestDatabase();
+      const channelId = 'small-channel';
+
+      // 10 outcomes (below MIN_PREDICTIONS_FOR_ESTABLISHED = 20)
+      for (let i = 0; i < 10; i++) {
+        await insertMentionWithOutcome(db, {
+          channelId,
+          mentionDate: subtractDays('2024-06-01', 31 + i),
+          windowDays: 30,
+          hit: i % 2 === 0
+        });
+      }
+      await insertChannelFeatures(db, { channelId, date: '2024-06-14', accuracy30d: 0.60 });
+
+      const features = await getChannelFeaturesForPrediction(channelId, '2024-06-15');
+
+      expect(features.channelIsNew).toBe(true);
+      expect(features.channelSampleSize).toBe(10);
+      expect(features.channelAccuracy30d).toBe(0.60);  // Use actual, but flagged
+    });
+
+    it('should mark established channels as not new', async () => {
+      const db = await createTestDatabase();
+      const channelId = 'established-channel';
+
+      // 30 outcomes (above threshold)
+      for (let i = 0; i < 30; i++) {
+        await insertMentionWithOutcome(db, {
+          channelId,
+          mentionDate: subtractDays('2024-06-01', 31 + i),
+          windowDays: 30,
+          hit: i % 2 === 0
+        });
+      }
+      await insertChannelFeatures(db, { channelId, date: '2024-06-14', accuracy30d: 0.55 });
+
+      const features = await getChannelFeaturesForPrediction(channelId, '2024-06-15');
+
+      expect(features.channelIsNew).toBe(false);
+      expect(features.channelSampleSize).toBe(30);
+    });
+  });
+
+  describe('new tickers', () => {
+    it('should flag tickers with no aggregations as new', async () => {
+      const features = await getTickerFeaturesForPrediction('NEWSTOCK', '2024-06-15');
+
+      expect(features).toBeNull();  // No data available
+    });
+  });
+});
+```
+
+### Cross Feature Tests
+
+```typescript
+// tests/unit/features/cross-features.test.ts
+
+describe('Channel-Ticker Cross Features', () => {
+  describe('window matching', () => {
+    it('should return separate hit rates per window', async () => {
+      const db = await createTestDatabase();
+      const channelId = 'test-channel';
+      const ticker = 'AAPL';
+
+      // 25 mentions with different outcomes per window
+      for (let i = 0; i < 25; i++) {
+        const mentionDate = subtractDays('2024-03-01', i);
+        await insertMention(db, { channelId, ticker, date: mentionDate });
+
+        // 7d: 80% hit rate
+        await insertOutcome(db, {
+          mentionId: i,
+          windowDays: 7,
+          hit: i < 20
+        });
+        // 30d: 60% hit rate
+        await insertOutcome(db, {
+          mentionId: i,
+          windowDays: 30,
+          hit: i < 15
+        });
+      }
+
+      const features = await getChannelTickerFeatures(channelId, ticker, '2024-06-15');
+
+      expect(features.channelTickerHitRate7d).toBeCloseTo(0.80, 2);
+      expect(features.channelTickerHitRate30d).toBeCloseTo(0.60, 2);
+      expect(features.channelTickerCount).toBe(25);
+    });
+
+    it('should return null for windows with insufficient samples', async () => {
+      const db = await createTestDatabase();
+      const channelId = 'test-channel';
+      const ticker = 'AAPL';
+
+      // Only 10 mentions
+      for (let i = 0; i < 10; i++) {
+        await insertMentionWithOutcome(db, {
+          channelId,
+          ticker,
+          mentionDate: subtractDays('2024-03-01', i),
+          windowDays: 30,
+          hit: true
+        });
+      }
+
+      const features = await getChannelTickerFeatures(channelId, ticker, '2024-06-15');
+
+      // Below MIN_PREDICTIONS_FOR_ACCURACY = 20
+      expect(features.channelTickerHitRate30d).toBeNull();
+      expect(features.channelTickerCount).toBe(10);
+    });
+  });
+
+  describe('outcome maturity filter', () => {
+    it('should only count mature outcomes in cross features', async () => {
+      const db = await createTestDatabase();
+      const channelId = 'test-channel';
+      const ticker = 'AAPL';
+      const asOfDate = '2024-06-15';
+
+      // 20 mature outcomes (from March)
+      for (let i = 0; i < 20; i++) {
+        await insertMentionWithOutcome(db, {
+          channelId,
+          ticker,
+          mentionDate: subtractDays('2024-03-01', i),
+          windowDays: 30,
+          hit: true
+        });
+      }
+
+      // 10 immature outcomes (from June - not mature by June 15)
+      for (let i = 0; i < 10; i++) {
+        await insertMentionWithOutcome(db, {
+          channelId,
+          ticker,
+          mentionDate: `2024-06-0${i + 1}`,
+          windowDays: 30,
+          hit: false
+        });
+      }
+
+      const features = await getChannelTickerFeatures(channelId, ticker, asOfDate);
+
+      // Should only count the 20 mature outcomes
+      expect(features.channelTickerCount).toBe(20);
+      expect(features.channelTickerHitRate30d).toBeCloseTo(1.0, 2);  // 20/20 hits
+    });
+  });
+});
+```
+
+### Market Context Tests
+
+```typescript
+// tests/unit/features/market-context.test.ts
+
+describe('Market Context Features', () => {
+  describe('SPY return calculation', () => {
+    it('should calculate 7-day return correctly', async () => {
+      const db = await createTestDatabase();
+
+      await insertPrice(db, { ticker: 'SPY', date: '2024-06-07', adjClose: 500 });
+      await insertPrice(db, { ticker: 'SPY', date: '2024-06-14', adjClose: 510 });
+
+      const features = await getMarketContextFeatures('2024-06-15');
+
+      expect(features.spyReturn7d).toBeCloseTo(0.02, 4);  // +2%
+    });
+  });
+
+  describe('realized volatility calculation', () => {
+    it('should annualize 20-day realized volatility', async () => {
+      const db = await createTestDatabase();
+
+      // Seed 25 days of SPY prices with ~1% daily moves
+      for (let i = 0; i < 25; i++) {
+        const date = subtractDays('2024-06-14', i);
+        const noise = (Math.random() - 0.5) * 0.02;  // ~1% daily vol
+        await insertPrice(db, {
+          ticker: 'SPY',
+          date,
+          adjClose: 500 * (1 + noise * i)
+        });
+      }
+
+      const features = await getMarketContextFeatures('2024-06-15');
+
+      // Should be annualized (daily vol × √252)
+      expect(features.spyRealizedVol20d).toBeGreaterThan(0.05);
+      expect(features.spyRealizedVol20d).toBeLessThan(0.50);
+    });
+
+    it('should return null with insufficient prices', async () => {
+      const db = await createTestDatabase();
+
+      // Only 5 prices
+      for (let i = 0; i < 5; i++) {
+        await insertPrice(db, {
+          ticker: 'SPY',
+          date: subtractDays('2024-06-14', i),
+          adjClose: 500
+        });
+      }
+
+      const features = await getMarketContextFeatures('2024-06-15');
+
+      expect(features.spyRealizedVol20d).toBeNull();
+    });
+  });
+});
+```
+
+### Feature Build Integration Tests
+
+```typescript
+// tests/integration/feature-engineering.test.ts
+
+describe('Feature Engineering Integration', () => {
+  it('should build complete feature row with no look-ahead', async () => {
+    const db = await createTestDatabase();
+
+    // Setup complete data environment
+    await seedChannel(db, { id: 'channel-1', name: 'Test Channel' });
+    await seedMentions(db, { channelId: 'channel-1', startDate: '2024-01-01', endDate: '2024-06-01' });
+    await seedOutcomes(db);
+    await rebuildAggregationsWorkflow('2024-01-01', '2024-06-30');
+    await seedPrices(db, ['SPY'], { startDate: '2024-01-01', endDate: '2024-07-01' });
+
+    // Build features for a mention on June 1
+    const mention = await getMentionOnDate(db, 'channel-1', '2024-06-01');
+    const features = await buildPredictionFeatures(mention.id);
+
+    // Verify no look-ahead
+    expect(features.mentionDate).toBe('2024-06-01');
+
+    // Channel features should be from May 31 or earlier
+    const channelSnapshotDate = await getLastChannelSnapshotBefore(db, 'channel-1', '2024-06-01');
+    expect(new Date(channelSnapshotDate)).toBeLessThan(new Date('2024-06-01'));
+
+    // All required fields populated
+    expect(features.channelAccuracy30d).not.toBeNull();
+    expect(features.mentionConfidence).not.toBeNull();
+    expect(features.spyReturn7d).not.toBeNull();
+
+    // Cold-start indicators set
+    expect(typeof features.channelIsNew).toBe('boolean');
+    expect(typeof features.channelSampleSize).toBe('number');
+  });
+
+  it('should update targets when outcomes mature', async () => {
+    const db = await createTestDatabase();
+
+    const mentionId = await insertMention(db, {
+      channelId: 'channel-1',
+      ticker: 'AAPL',
+      date: '2024-06-01'
+    });
+
+    // Build initial features (no outcomes yet)
+    await buildPredictionFeatures(mentionId);
+    let features = await getPredictionFeatures(db, mentionId);
+
+    expect(features.hit7d).toBeNull();
+    expect(features.hit30d).toBeNull();
+
+    // Add 7d outcome
+    await insertOutcome(db, { mentionId, windowDays: 7, hit: true });
+    await updatePredictionTargets(mentionId);
+
+    features = await getPredictionFeatures(db, mentionId);
+    expect(features.hit7d).toBe(1);
+    expect(features.hit30d).toBeNull();
+
+    // Add 30d outcome
+    await insertOutcome(db, { mentionId, windowDays: 30, hit: false });
+    await updatePredictionTargets(mentionId);
+
+    features = await getPredictionFeatures(db, mentionId);
+    expect(features.hit7d).toBe(1);
+    expect(features.hit30d).toBe(0);
+  });
+});
+```

@@ -1,4 +1,4 @@
-import { ValidTickerInput } from './tickers';
+import { ValidTickerInput } from './tickers.js';
 
 const TIINGO_TICKERS_URL = 'https://apimedia.tiingo.com/docs/tiingo/daily/supported_tickers.zip';
 

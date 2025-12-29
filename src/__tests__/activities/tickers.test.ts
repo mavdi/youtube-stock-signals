@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { lookupValidTicker, upsertValidTickers, logUnknownTicker, getUnknownTickers, normalizeTicker, NormalizeResult, resolveUnknownTicker, detectDelistedTickers } from '../../activities/tickers';
-import { getDatabase, initDatabase } from '../../lib/db';
-import { createDbActivities } from '../../activities/db';
+import { lookupValidTicker, upsertValidTickers, logUnknownTicker, getUnknownTickers, normalizeTicker, NormalizeResult, resolveUnknownTicker, detectDelistedTickers } from '../../activities/tickers.js';
+import { getDatabase, initDatabase } from '../../lib/db.js';
+import { createDbActivities } from '../../activities/db.js';
 
 describe('tickers activity', () => {
   beforeEach(() => {
@@ -153,7 +153,7 @@ describe('tickers activity', () => {
 
       it('should return only pending (unresolved) tickers', async () => {
         const result = await getUnknownTickers({ pendingOnly: true });
-        const tickers = result.map(r => r.ticker);
+        const tickers = result.map((r: { ticker: string }) => r.ticker);
         expect(tickers).toContain('BBB');
         expect(tickers).toContain('CCC');
         expect(tickers).not.toContain('AAA');

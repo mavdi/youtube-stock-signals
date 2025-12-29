@@ -102,7 +102,7 @@ def _(query_df, min_predictions, px):
         lambda x: "green" if x > 50 else ("yellow" if x >= 40 else "red")
     )
 
-    fig = px.bar(
+    _fig = px.bar(
         hit_rates,
         y="channel",
         x="hit_rate",
@@ -114,10 +114,10 @@ def _(query_df, min_predictions, px):
     )
 
     # Add 50% baseline
-    fig.add_vline(x=50, line_dash="dash", line_color="gray", annotation_text="50%")
-    fig.update_layout(showlegend=False, height=max(400, len(hit_rates) * 30))
-    fig
-    return hit_rates, fig
+    _fig.add_vline(x=50, line_dash="dash", line_color="gray", annotation_text="50%")
+    _fig.update_layout(showlegend=False, height=max(400, len(hit_rates) * 30))
+    _fig
+    return hit_rates,
 
 
 @app.cell
@@ -175,7 +175,7 @@ def _(query_df, channel_selector, px):
             ORDER BY month
         """, list(channel_selector.value))
 
-        fig = px.line(
+        _fig = px.line(
             accuracy_over_time,
             x="month",
             y="hit_rate",
@@ -183,8 +183,8 @@ def _(query_df, channel_selector, px):
             title="30-Day Hit Rate Over Time",
             labels={"month": "Month", "hit_rate": "Hit Rate (%)", "channel": "Channel"}
         )
-        fig.add_hline(y=50, line_dash="dash", line_color="gray")
-        fig
+        _fig.add_hline(y=50, line_dash="dash", line_color="gray")
+        _fig
     return
 
 
@@ -237,7 +237,7 @@ def _(query_df, px, min_predictions):
     """)
 
     if len(trend_data) > 0:
-        fig = px.scatter(
+        _fig = px.scatter(
             trend_data,
             x="current_hit_rate",
             y="trend",
@@ -248,16 +248,16 @@ def _(query_df, px, min_predictions):
                 "trend": "Trend (pp change)"
             }
         )
-        fig.add_hline(y=0, line_dash="dash", line_color="gray")
-        fig.add_vline(x=50, line_dash="dash", line_color="gray")
-        fig.update_traces(textposition="top center")
+        _fig.add_hline(y=0, line_dash="dash", line_color="gray")
+        _fig.add_vline(x=50, line_dash="dash", line_color="gray")
+        _fig.update_traces(textposition="top center")
 
         # Add quadrant labels
-        fig.add_annotation(x=75, y=10, text="Good & Improving", showarrow=False, font=dict(color="green"))
-        fig.add_annotation(x=75, y=-10, text="Good & Declining", showarrow=False, font=dict(color="orange"))
-        fig.add_annotation(x=25, y=10, text="Bad & Improving", showarrow=False, font=dict(color="blue"))
-        fig.add_annotation(x=25, y=-10, text="Bad & Declining", showarrow=False, font=dict(color="red"))
-        fig
+        _fig.add_annotation(x=75, y=10, text="Good & Improving", showarrow=False, font=dict(color="green"))
+        _fig.add_annotation(x=75, y=-10, text="Good & Declining", showarrow=False, font=dict(color="orange"))
+        _fig.add_annotation(x=25, y=10, text="Bad & Improving", showarrow=False, font=dict(color="blue"))
+        _fig.add_annotation(x=25, y=-10, text="Bad & Declining", showarrow=False, font=dict(color="red"))
+        _fig
     return trend_data,
 
 
@@ -284,7 +284,7 @@ def _(query_df, px):
         HAVING COUNT(*) >= 10
     """)
 
-    fig = px.scatter(
+    _fig = px.scatter(
         volume_vs_accuracy,
         x="predictions",
         y="hit_rate",
@@ -292,9 +292,9 @@ def _(query_df, px):
         title="Prediction Volume vs Hit Rate",
         labels={"predictions": "Total Predictions", "hit_rate": "Hit Rate (%)"}
     )
-    fig.add_hline(y=50, line_dash="dash", line_color="gray")
-    fig.update_traces(textposition="top center")
-    fig
+    _fig.add_hline(y=50, line_dash="dash", line_color="gray")
+    _fig.update_traces(textposition="top center")
+    _fig
     return volume_vs_accuracy,
 
 
@@ -315,7 +315,7 @@ def _(query_df, px):
         HAVING COUNT(*) >= 10
     """)
 
-    fig = px.scatter(
+    _fig = px.scatter(
         confidence_vs_accuracy,
         x="avg_confidence",
         y="hit_rate",
@@ -323,9 +323,9 @@ def _(query_df, px):
         title="Average Confidence vs Hit Rate",
         labels={"avg_confidence": "Avg Confidence", "hit_rate": "Hit Rate (%)"}
     )
-    fig.add_hline(y=50, line_dash="dash", line_color="gray")
-    fig.update_traces(textposition="top center")
-    fig
+    _fig.add_hline(y=50, line_dash="dash", line_color="gray")
+    _fig.update_traces(textposition="top center")
+    _fig
     return confidence_vs_accuracy,
 
 
@@ -373,7 +373,7 @@ def _(query_df, px, min_predictions):
         ORDER BY avg_excess_pct DESC
     """, [min_predictions.value])
 
-    fig = px.bar(
+    _fig = px.bar(
         excess_returns,
         y="channel",
         x="avg_excess_pct",
@@ -383,9 +383,9 @@ def _(query_df, px, min_predictions):
         color="avg_excess_pct",
         color_continuous_scale=["red", "yellow", "green"]
     )
-    fig.add_vline(x=0, line_dash="dash", line_color="gray")
-    fig.update_layout(height=max(400, len(excess_returns) * 30))
-    fig
+    _fig.add_vline(x=0, line_dash="dash", line_color="gray")
+    _fig.update_layout(height=max(400, len(excess_returns) * 30))
+    _fig
     return excess_returns,
 
 

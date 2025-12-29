@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseTiingoTickersCsv } from '../../activities/tiingo-tickers';
+import { parseTiingoTickersCsv } from '../../activities/tiingo-tickers.js';
 
 describe('tiingo-tickers', () => {
   describe('parseTiingoTickersCsv', () => {

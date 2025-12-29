@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { mergeAndDedupe, MergeConflict, filterLowConfidence, MIN_CONFIDENCE } from '../../lib/merge-extractions';
-import { ExtractedMention } from '../../lib/schema';
+import { mergeAndDedupe, MergeConflict, filterLowConfidence, MIN_CONFIDENCE } from '../../lib/merge-extractions.js';
+import { ExtractedMention } from '../../lib/schema.js';
 
 describe('mergeAndDedupe', () => {
   it('should pass through single mentions unchanged', () => {
@@ -67,7 +67,7 @@ describe('filterLowConfidence', () => {
 
     const filtered = filterLowConfidence(mentions);
     expect(filtered).toHaveLength(2);
-    expect(filtered.find(m => m.ticker === 'MSFT')).toBeUndefined();
+    expect(filtered.find((m: ExtractedMention) => m.ticker === 'MSFT')).toBeUndefined();
   });
 
   it('should keep mentions at exactly MIN_CONFIDENCE', () => {

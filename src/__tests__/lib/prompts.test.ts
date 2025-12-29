@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EXTRACTION_SYSTEM_PROMPT, EXTRACTION_USER_PROMPT } from '../../lib/prompts';
+import { EXTRACTION_SYSTEM_PROMPT, EXTRACTION_USER_PROMPT } from '../../lib/prompts.js';
 
 describe('extraction prompts', () => {
   describe('EXTRACTION_SYSTEM_PROMPT', () => {

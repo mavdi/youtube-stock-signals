@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { TICKER_ALIASES, applyAlias } from '../../config/ticker-aliases';
+import { TICKER_ALIASES, applyAlias } from '../../config/ticker-aliases.js';
 
 describe('ticker-aliases', () => {
   describe('TICKER_ALIASES', () => {

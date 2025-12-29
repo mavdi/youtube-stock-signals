@@ -694,8 +694,8 @@ export async function exportTrainingDataset(options: ExportOptions): Promise<num
   const db = getDatabase();
 
   // Runtime validation to prevent SQL injection if called from JS
-  const validWindows = [7, 30, 90, 180] as const;
-  if (!validWindows.includes(options.targetWindow as number)) {
+  const validWindows: readonly number[] = [7, 30, 90, 180];
+  if (!validWindows.includes(options.targetWindow)) {
     throw new Error(`Invalid targetWindow: ${options.targetWindow}. Must be one of ${validWindows.join(', ')}`);
   }
 

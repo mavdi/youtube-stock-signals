@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
-import { getDatabase } from '../lib/db';
-import { applyAlias } from '../config/ticker-aliases';
+import { getDatabase } from '../lib/db.js';
+import { applyAlias } from '../config/ticker-aliases.js';
 
 export interface ValidTickerInfo {
   ticker: string;

@@ -14,9 +14,11 @@ Complete the ingestion and extraction pipeline with ticker normalization, enhanc
 
 ### Problem
 
-- GOOG vs GOOGL (same company, different symbols)
+- Historical ticker changes (FB → META, TWTR → X)
 - BTC, ETH extracted but we want US equities only
 - Potential typos or non-standard symbols from LLM
+
+**Note:** GOOG and GOOGL are intentionally kept separate - they are different share classes (Class C vs Class A) with different prices and voting rights.
 
 ### Solution
 
@@ -55,11 +57,15 @@ Static configuration file `src/config/ticker-aliases.ts`:
 
 ```typescript
 export const TICKER_ALIASES: Record<string, string> = {
-  GOOGL: 'GOOG',
-  FB: 'META',
-  TWTR: 'X',
-  // Add as discovered
+  // Historical ticker changes only - not share class variants
+  FB: 'META',      // Facebook → Meta rebrand (2021)
+  TWTR: 'X',       // Twitter → X rebrand (2023)
+  // Add as discovered from unknown_tickers review
 };
+
+// Note: Do NOT add GOOGL → GOOG. They are different share classes:
+// - GOOG: Class C (no voting rights)
+// - GOOGL: Class A (voting rights)
 ```
 
 ### Tiingo Cache Refresh
@@ -113,8 +119,9 @@ function normalizeTicker(ticker: string): NormalizeResult {
 
 ### Tests
 
-- `normalizeTicker("GOOGL")` returns `{normalized: "GOOG", valid: true, isEquity: true}`
 - `normalizeTicker("AAPL")` returns `{normalized: "AAPL", valid: true, isEquity: true}`
+- `normalizeTicker("FB")` returns `{normalized: "META", valid: true, isEquity: true}` (alias applied)
+- `normalizeTicker("GOOGL")` returns `{normalized: "GOOGL", valid: true, isEquity: true}` (kept separate from GOOG)
 - `normalizeTicker("BTC")` returns `{valid: false, isEquity: false}` or `{isEquity: false}` if in Tiingo as crypto
 - `normalizeTicker("XYZFAKE")` returns `{valid: false}`, logs to unknown_tickers
 - Repeat unknown ticker increments `occurrences` count
@@ -137,10 +144,37 @@ Add optional fields for richer extraction. Data will be sparse but valuable when
 ### Schema Update
 
 ```sql
+-- Core field for validation timing (set at extraction from video.published_at)
+ALTER TABLE mentions ADD COLUMN mention_date TEXT NOT NULL;
+
+-- Optional enrichment fields
 ALTER TABLE mentions ADD COLUMN prediction TEXT;
 ALTER TABLE mentions ADD COLUMN price_target REAL;
 ALTER TABLE mentions ADD COLUMN timeframe TEXT;
 ```
+
+### Mention Date Normalization
+
+The `mention_date` is derived from video `published_at` at extraction time, normalized to market date:
+
+```typescript
+function normalizeToMarketDate(publishedAt: string): string {
+  const dt = new Date(publishedAt);
+
+  // Convert to ET (market timezone)
+  const etDate = toTimezone(dt, 'America/New_York');
+
+  // If published after market close (4pm ET), use next trading day
+  // For simplicity in MVP: just use the calendar date
+  return etDate.toISOString().split('T')[0];
+}
+```
+
+**Rationale:** Storing `mention_date` explicitly on mentions (rather than deriving from video each time) ensures:
+- Reproducible feature lookups
+- No timezone ambiguity
+- Faster queries (no join to videos table)
+- Future flexibility for edge cases (e.g., video discusses "yesterday's close")
 
 ### Updated Extraction Schema
 
@@ -238,27 +272,51 @@ Chunk long transcripts, extract in parallel, merge results.
 
 ### Chunking Strategy
 
+Split on sentence boundaries to avoid cutting words or ticker symbols mid-token:
+
 ```typescript
 const MAX_CHUNK_SIZE = 8000;  // characters
-const CHUNK_OVERLAP = 500;    // characters
+const OVERLAP_SENTENCES = 2;  // sentences to overlap between chunks
 
 function chunkTranscript(transcript: string): string[] {
   if (transcript.length <= MAX_CHUNK_SIZE) {
     return [transcript];
   }
 
-  const chunks: string[] = [];
-  let start = 0;
+  // Split into sentences (handles ., !, ?)
+  const sentences = transcript.split(/(?<=[.!?])\s+/);
 
-  while (start < transcript.length) {
-    const end = Math.min(start + MAX_CHUNK_SIZE, transcript.length);
-    chunks.push(transcript.slice(start, end));
-    start = end - CHUNK_OVERLAP;
+  const chunks: string[] = [];
+  let currentChunk: string[] = [];
+  let currentLength = 0;
+
+  for (let i = 0; i < sentences.length; i++) {
+    const sentence = sentences[i];
+
+    if (currentLength + sentence.length > MAX_CHUNK_SIZE && currentChunk.length > 0) {
+      // Save current chunk
+      chunks.push(currentChunk.join(' ').trim());
+
+      // Start new chunk with overlap (last N sentences from previous)
+      const overlapStart = Math.max(0, currentChunk.length - OVERLAP_SENTENCES);
+      currentChunk = currentChunk.slice(overlapStart);
+      currentLength = currentChunk.join(' ').length;
+    }
+
+    currentChunk.push(sentence);
+    currentLength += sentence.length + 1; // +1 for space
+  }
+
+  // Don't forget the last chunk
+  if (currentChunk.length > 0) {
+    chunks.push(currentChunk.join(' ').trim());
   }
 
   return chunks;
 }
 ```
+
+**Rationale:** Character-based chunking can split mid-word (e.g., "APP|LE" across chunks). Sentence-based chunking ensures clean breaks and meaningful overlap for context.
 
 ### Workflow Structure
 
@@ -555,8 +613,8 @@ async function processExtraction(videoId: string, mentions: ExtractedMention[]) 
 | Phase | Key Deliverables |
 |-------|------------------|
 | E1.1 | `valid_tickers` table, `unknown_tickers` table, alias map, `normalizeTicker()` function, Tiingo refresh workflow |
-| E1.2 | Schema migration (prediction, price_target, timeframe), updated prompts, updated extraction schema |
-| E1.3 | `chunkTranscript()`, parallel extraction workflow, `mergeAndDedupe()`, confidence filtering |
+| E1.2 | Schema migration (mention_date, prediction, price_target, timeframe), `normalizeToMarketDate()`, updated prompts |
+| E1.3 | `chunkTranscript()` with sentence boundaries, parallel extraction workflow, `mergeAndDedupe()`, confidence filtering |
 | E1.4 | Schema migration (subscriber_count, video_count, description), `fetchChannelMetadata()` activity, refresh workflow |
 | E1.5 | `logUnknownTicker()` function, review queries, resolution process |
 

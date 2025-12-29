@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeToMarketDate } from '../../lib/market-date';
+import { normalizeToMarketDate } from '../../lib/market-date.js';
 
 describe('normalizeToMarketDate', () => {
   it('should extract date from ISO timestamp', () => {

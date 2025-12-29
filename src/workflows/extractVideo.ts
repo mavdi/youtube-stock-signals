@@ -3,12 +3,21 @@ import type { Video, Mention } from '../lib/schema.js';
 import type { ExtractionResult } from '../lib/schema.js';
 import { normalizeToMarketDate } from '../lib/market-date.js';
 
+interface NormalizeResult {
+  original: string;
+  normalized: string;
+  valid: boolean;
+  isEquity: boolean;
+  exchange?: string;
+}
+
 interface ExtractActivities {
   getVideo(videoId: string): Promise<Video | null>;
   getVideoTranscript(videoId: string): Promise<{ videoId: string; text: string | null }>;
   saveVideo(video: Video): Promise<void>;
   extractMentionsFromTranscript(videoId: string, transcript: string): Promise<ExtractionResult>;
   saveMentions(mentions: Omit<Mention, 'id'>[]): Promise<void>;
+  normalizeTicker(ticker: string): Promise<NormalizeResult>;
 }
 
 const activities = proxyActivities<ExtractActivities>({
@@ -110,18 +119,31 @@ export async function extractVideoWorkflow(
     // Derive mention_date from video published_at
     const mentionDate = normalizeToMarketDate(video.publishedAt);
 
-    const mentions: Omit<Mention, 'id'>[] = extractedMentions.map((m) => ({
-      videoId,
-      ticker: m.ticker,
-      sentiment: m.sentiment,
-      confidence: m.confidence,
-      reasoning: m.reasoning || null,
-      extractedAt: new Date().toISOString(),
-      mentionDate,
-      prediction: m.prediction || null,
-      priceTarget: m.priceTarget || null,
-      timeframe: m.timeframe || null,
-    }));
+    // Normalize each ticker before saving
+    const mentions: Omit<Mention, 'id'>[] = [];
+    for (const m of extractedMentions) {
+      const normalizeResult = await activities.normalizeTicker(m.ticker);
+
+      log.info('Normalized ticker', {
+        original: m.ticker,
+        normalized: normalizeResult.normalized,
+        valid: normalizeResult.valid,
+        isEquity: normalizeResult.isEquity,
+      });
+
+      mentions.push({
+        videoId,
+        ticker: normalizeResult.normalized,
+        sentiment: m.sentiment,
+        confidence: m.confidence,
+        reasoning: m.reasoning || null,
+        extractedAt: new Date().toISOString(),
+        mentionDate,
+        prediction: m.prediction || null,
+        priceTarget: m.priceTarget || null,
+        timeframe: m.timeframe || null,
+      });
+    }
 
     await activities.saveMentions(mentions);
   }

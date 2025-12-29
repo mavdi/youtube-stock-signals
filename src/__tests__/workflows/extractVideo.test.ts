@@ -57,6 +57,12 @@ describe('extractVideoWorkflow', () => {
         savedMentions.push(...mentions);
       },
       saveVideo: async (video: Video) => {},
+      normalizeTicker: async (ticker: string) => ({
+        original: ticker,
+        normalized: ticker.toUpperCase(),
+        valid: true,
+        isEquity: true,
+      }),
     };
 
     const worker = await Worker.create({
@@ -109,6 +115,12 @@ describe('extractVideoWorkflow', () => {
         savedMentions.push(...mentions);
       },
       saveVideo: async (video: Video) => {},
+      normalizeTicker: async (ticker: string) => ({
+        original: ticker,
+        normalized: ticker.toUpperCase(),
+        valid: true,
+        isEquity: true,
+      }),
     };
 
     const worker = await Worker.create({
@@ -158,6 +170,12 @@ describe('extractVideoWorkflow', () => {
         savedMentions.push(...mentions);
       },
       saveVideo: async (video: Video) => {},
+      normalizeTicker: async (ticker: string) => ({
+        original: ticker,
+        normalized: ticker.toUpperCase(),
+        valid: true,
+        isEquity: true,
+      }),
     };
 
     const worker = await Worker.create({
@@ -206,6 +224,12 @@ describe('extractVideoWorkflow', () => {
         savedMentions.push(...mentions);
       },
       saveVideo: async (video: Video) => {},
+      normalizeTicker: async (ticker: string) => ({
+        original: ticker,
+        normalized: ticker.toUpperCase(),
+        valid: true,
+        isEquity: true,
+      }),
     };
 
     const worker = await Worker.create({
@@ -270,6 +294,12 @@ describe('extractVideoWorkflow', () => {
         savedMentions.push(...mentions);
       },
       saveVideo: async (video: Video) => {},
+      normalizeTicker: async (ticker: string) => ({
+        original: ticker,
+        normalized: ticker.toUpperCase(),
+        valid: true,
+        isEquity: true,
+      }),
     };
 
     const worker = await Worker.create({

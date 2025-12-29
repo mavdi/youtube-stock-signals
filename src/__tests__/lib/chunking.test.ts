@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { chunkTranscript, MAX_CHUNK_SIZE } from '../../lib/chunking';
+import { chunkTranscript, MAX_CHUNK_SIZE } from '../../lib/chunking.js';
 
 describe('chunkTranscript', () => {
   it('should return single chunk for short transcript', () => {

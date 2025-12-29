@@ -1,4 +1,4 @@
-import { ExtractedMention } from './schema';
+import { ExtractedMention } from './schema.js';
 
 export interface MergeConflict {
   ticker: string;
