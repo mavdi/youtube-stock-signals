@@ -14,7 +14,8 @@
     "dashboard:web": "vite --config src/dashboard/web/vite.config.ts",
     "dashboard:dev": "concurrently \"npm run dashboard:api\" \"npm run dashboard:web\"",
     "test:dashboard": "vitest run src/dashboard",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "graph": "tsx --tsconfig scripts/graph/tsconfig.json scripts/graph/build-all.ts"
   },
   "engines": {
     "node": ">=22"
