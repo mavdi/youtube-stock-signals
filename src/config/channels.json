@@ -1,6 +1,10 @@
 {
   "channels": [
     {
+      "id": "UC7kCeZ53sli_9XwuQeFxLqw",
+      "name": "Ticker Symbol: YOU"
+    },
+    {
       "id": "UCDXTQ8nWmx_EhZ2v-kp7QxA",
       "name": "Ben Felix"
     },
@@ -11,10 +15,6 @@
     {
       "id": "UCV6KDgJskWaEckne5aPA0aQ",
       "name": "Graham Stephan"
-    },
-    {
-      "id": "UC7kCeZ53sli_9XwuQeFxLqw",
-      "name": "Ticker Symbol: YOU"
     },
     {
       "id": "UChLnhKjHRlCl4DSncwJ1D_A",
@@ -95,6 +95,30 @@
     {
       "id": "UC-JNrid4wWcw476DodGsVrw",
       "name": "Stock Maven"
+    },
+    {
+      "id": "UCbta0n8i6Rljh0obO7HzG9A",
+      "name": "Joseph Carlson Show"
+    },
+    {
+      "id": "UCnMn36GT_H0X-w5_ckLtlgQ",
+      "name": "Financial Education"
+    },
+    {
+      "id": "UCJwKCyEIFHwUOPQQ-4kC1Zw",
+      "name": "Tom Nash"
+    },
+    {
+      "id": "UCrTTBSUr0zhPU56UQljag5A",
+      "name": "Sven Carlin"
+    },
+    {
+      "id": "UCFCEuCsyWP0YkP3CZ3Mr01Q",
+      "name": "The Plain Bagel"
+    },
+    {
+      "id": "UCIALMKvObZNtJ6AmdCLP7Lg",
+      "name": "Bloomberg Markets and Finance"
     }
   ]
 }

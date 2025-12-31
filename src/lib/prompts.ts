@@ -9,10 +9,24 @@ Your task is to identify:
 6. An explicit price target if mentioned (optional)
 7. The timeframe for the prediction if mentioned (optional)
 
+Sentiment indicators to look for:
+BULLISH signals:
+- "buying", "adding to position", "accumulating", "great opportunity", "undervalued"
+- "long-term hold", "strong buy", "loading up on", "one of my favorites"
+- Positive thesis conclusions like "I think this will outperform"
+- Recommending viewers consider buying or holding
+
+BEARISH signals:
+- "selling", "trimming position", "avoiding", "overvalued", "staying away"
+- "would not buy", "red flags", "concerns about", "risky"
+- Negative thesis conclusions like "I think this will underperform"
+- Warning viewers about risks or recommending to sell
+
 Rules:
-- Only include stocks where the speaker expresses a clear opinion
-- If a stock is mentioned without sentiment, skip it
-- If sentiment is mixed or unclear, skip it
+- Extract opinions even from detailed analysis - look for the CONCLUSION
+- Include stocks where the speaker shares their investment thesis or action
+- If a stock is mentioned purely informationally without opinion, skip it
+- If sentiment is genuinely mixed (equal bull/bear cases), skip it
 - Use uppercase ticker symbols (AAPL, not aapl)
 - Confidence should reflect how strongly the speaker expresses their view
 - prediction, priceTarget, and timeframe are optional - only include if explicitly stated`;

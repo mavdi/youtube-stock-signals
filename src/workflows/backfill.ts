@@ -3,6 +3,7 @@ import type { YouTubeVideo, YouTubeTranscript } from '../lib/youtube-types.js';
 import type { Video, Mention, Price, Outcome } from '../lib/schema.js';
 import type { ExtractionResult } from '../lib/schema.js';
 import { calculateAccuracy, addDays } from '../lib/scoring.js';
+import { normalizeToMarketDate } from '../lib/market-date.js';
 
 interface BackfillActivities {
   // Channel
@@ -171,6 +172,7 @@ export async function backfillWorkflow(input: BackfillInput): Promise<BackfillRe
 
     if (extractedMentions.length > 0) {
       // Save mentions
+      const mentionDate = normalizeToMarketDate(video.publishedAt);
       const mentions: Omit<Mention, 'id'>[] = extractedMentions.map((m) => ({
         videoId: video.id,
         ticker: m.ticker,
@@ -178,6 +180,7 @@ export async function backfillWorkflow(input: BackfillInput): Promise<BackfillRe
         confidence: m.confidence,
         reasoning: m.reasoning || null,
         extractedAt: new Date().toISOString(),
+        mentionDate,
       }));
 
       const mentionIds = await activities.saveMentions(mentions);

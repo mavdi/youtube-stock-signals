@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.9.0"
+__generated_with = "0.18.4"
 app = marimo.App(width="medium")
 
 
@@ -11,23 +11,27 @@ def _():
     import plotly.express as px
     import plotly.graph_objects as go
     from utils import query_df
-    return mo, pd, px, go, query_df
+    return mo, px, query_df
 
 
 @app.cell
 def _(mo):
-    mo.md("# Data Overview")
+    mo.md("""
+    # Data Overview
+    """)
     return
 
 
 @app.cell
 def _(mo):
-    mo.md("## Summary Statistics")
+    mo.md("""
+    ## Summary Statistics
+    """)
     return
 
 
 @app.cell
-def _(query_df, mo):
+def _(mo, query_df):
     def safe_count(sql: str) -> int:
         """Safely run a count query, returning 0 if table doesn't exist."""
         try:
@@ -61,28 +65,30 @@ def _(query_df, mo):
     outcome_coverage = (mentions_with_outcomes / total_mentions * 100) if total_mentions > 0 else 0
 
     mo.md(f"""
-| Metric | Value |
-|--------|-------|
-| Channels | {stats['Channels']:,} |
-| Videos | {stats['Videos']:,} |
-| Mentions | {stats['Mentions']:,} |
-| Unique Tickers | {stats['Unique Tickers']:,} |
-| Outcomes | {stats['Outcomes']:,} |
-| Prediction Features | {stats['Prediction Features']:,} |
-| Date Range | {date_range['earliest']} → {date_range['latest']} |
-| Outcome Coverage | {outcome_coverage:.1f}% |
-""")
-    return stats, date_range, outcome_coverage
-
-
-@app.cell
-def _(mo):
-    mo.md("## Volume Over Time")
+    | Metric | Value |
+    |--------|-------|
+    | Channels | {stats['Channels']:,} |
+    | Videos | {stats['Videos']:,} |
+    | Mentions | {stats['Mentions']:,} |
+    | Unique Tickers | {stats['Unique Tickers']:,} |
+    | Outcomes | {stats['Outcomes']:,} |
+    | Prediction Features | {stats['Prediction Features']:,} |
+    | Date Range | {date_range['earliest']} → {date_range['latest']} |
+    | Outcome Coverage | {outcome_coverage:.1f}% |
+    """)
     return
 
 
 @app.cell
-def _(query_df, px):
+def _(mo):
+    mo.md("""
+    ## Volume Over Time
+    """)
+    return
+
+
+@app.cell
+def _(px, query_df):
     # Videos per week
     videos_per_week = query_df("""
         SELECT
@@ -102,11 +108,11 @@ def _(query_df, px):
     )
     fig_videos.update_layout(xaxis_tickangle=-45)
     fig_videos
-    return videos_per_week, fig_videos
+    return
 
 
 @app.cell
-def _(query_df, px):
+def _(px, query_df):
     # Mentions per week
     mentions_per_week = query_df("""
         SELECT
@@ -127,11 +133,11 @@ def _(query_df, px):
     )
     fig_mentions.update_layout(xaxis_tickangle=-45)
     fig_mentions
-    return mentions_per_week, fig_mentions
+    return
 
 
 @app.cell
-def _(query_df, px):
+def _(px, query_df):
     # Cumulative growth
     cumulative = query_df("""
         SELECT
@@ -151,17 +157,19 @@ def _(query_df, px):
         labels={"date": "Date", "cumulative_videos": "Total Videos"}
     )
     fig_cumulative
-    return cumulative, fig_cumulative
-
-
-@app.cell
-def _(mo):
-    mo.md("## Channel Coverage")
     return
 
 
 @app.cell
-def _(query_df, mo):
+def _(mo):
+    mo.md("""
+    ## Channel Coverage
+    """)
+    return
+
+
+@app.cell
+def _(mo, query_df):
     channel_coverage = query_df("""
         SELECT
             c.name as channel,
@@ -177,7 +185,7 @@ def _(query_df, mo):
     """)
 
     mo.ui.table(channel_coverage)
-    return channel_coverage,
+    return (channel_coverage,)
 
 
 @app.cell
@@ -191,17 +199,19 @@ def _(channel_coverage, px):
     )
     fig_channel_mentions.update_layout(xaxis_tickangle=-45)
     fig_channel_mentions
-    return fig_channel_mentions,
-
-
-@app.cell
-def _(mo):
-    mo.md("## Ticker Coverage")
     return
 
 
 @app.cell
-def _(query_df, px):
+def _(mo):
+    mo.md("""
+    ## Ticker Coverage
+    """)
+    return
+
+
+@app.cell
+def _(px, query_df):
     top_tickers = query_df("""
         SELECT
             ticker,
@@ -220,11 +230,11 @@ def _(query_df, px):
         labels={"ticker": "Ticker", "mentions": "Mentions"}
     )
     fig_tickers
-    return top_tickers, fig_tickers
+    return
 
 
 @app.cell
-def _(query_df, px):
+def _(px, query_df):
     # Ticker distribution (how many tickers have X mentions)
     ticker_dist = query_df("""
         WITH ticker_counts AS (
@@ -259,11 +269,11 @@ def _(query_df, px):
         labels={"mention_bucket": "Mentions", "ticker_count": "Number of Tickers"}
     )
     fig_dist
-    return ticker_dist, fig_dist
+    return
 
 
 @app.cell
-def _(query_df, px):
+def _(px, query_df):
     # Unique tickers per month
     tickers_per_month = query_df("""
         SELECT
@@ -283,17 +293,19 @@ def _(query_df, px):
         labels={"month": "Month", "unique_tickers": "Unique Tickers"}
     )
     fig_monthly_tickers
-    return tickers_per_month, fig_monthly_tickers
-
-
-@app.cell
-def _(mo):
-    mo.md("## Data Quality Checks")
     return
 
 
 @app.cell
-def _(query_df, mo):
+def _(mo):
+    mo.md("""
+    ## Data Quality Checks
+    """)
+    return
+
+
+@app.cell
+def _(mo, query_df):
     def safe_count_quality(sql: str) -> int:
         """Safely run a count query, returning 0 if table doesn't exist."""
         try:
@@ -334,18 +346,18 @@ def _(query_df, mo):
     """)
 
     mo.md(f"""
-| Check | Count | Percentage |
-|-------|-------|------------|
-| Mentions without outcomes | {mentions_without_outcomes:,} | {missing_pct:.1f}% |
-| Videos without transcripts | {videos_no_transcript:,} | {(videos_no_transcript/total_videos_quality*100) if total_videos_quality > 0 else 0:.1f}% |
-| Unresolved unknown tickers | {unknown_tickers:,} | - |
-| Tickers missing price data | {tickers_missing_prices:,} | - |
-""")
+    | Check | Count | Percentage |
+    |-------|-------|------------|
+    | Mentions without outcomes | {mentions_without_outcomes:,} | {missing_pct:.1f}% |
+    | Videos without transcripts | {videos_no_transcript:,} | {(videos_no_transcript/total_videos_quality*100) if total_videos_quality > 0 else 0:.1f}% |
+    | Unresolved unknown tickers | {unknown_tickers:,} | - |
+    | Tickers missing price data | {tickers_missing_prices:,} | - |
+    """)
     return
 
 
 @app.cell
-def _(query_df, mo):
+def _(mo, query_df):
     def safe_query_unknown(sql: str):
         """Safely run a query, returning empty dataframe if table doesn't exist."""
         try:
@@ -365,11 +377,11 @@ def _(query_df, mo):
 
     if len(unknown) > 0:
         mo.md("### Top Unknown Tickers")
-    return unknown,
+    return (unknown,)
 
 
 @app.cell
-def _(unknown, mo):
+def _(mo, unknown):
     if len(unknown) > 0:
         mo.ui.table(unknown)
     return

@@ -94,7 +94,7 @@ function cleanVttTranscript(vtt: string): string {
 
 /**
  * Lists recent videos from a YouTube channel using yt-dlp
- * Uses --skip-download to get full metadata (including upload_date) without downloading videos
+ * Uses --print to get only the fields we need (much faster and avoids buffer overflow)
  */
 export async function listChannelVideos(
   channelId: string,
@@ -103,37 +103,29 @@ export async function listChannelVideos(
   validateYouTubeId(channelId, 'channel');
   const url = `https://www.youtube.com/channel/${channelId}/videos`;
 
-  // Use --skip-download with --dump-json to get full metadata including upload_date
-  // --flat-playlist is faster but doesn't return upload_date
-  const cmd = `yt-dlp --skip-download --dump-json --playlist-end ${maxVideos} --no-warnings "${url}"`;
+  // Use --print to output only needed fields as tab-separated values
+  // This avoids the massive JSON output that causes buffer overflow
+  const cmd = `yt-dlp --skip-download --print "%(id)s\t%(title)s\t%(upload_date)s\t%(duration)s" --playlist-end ${maxVideos} --no-warnings "${url}"`;
 
   try {
-    const { stdout } = await execAsync(cmd, { maxBuffer: 50 * 1024 * 1024 });
+    const { stdout } = await execAsync(cmd, { maxBuffer: 10 * 1024 * 1024 });
 
-    // yt-dlp outputs one JSON object per line
     const trimmed = stdout.trim();
     if (!trimmed) {
       return [];
     }
 
-    let rawData: any[];
-
-    if (trimmed.startsWith('[')) {
-      // Single JSON array (test mock format)
-      rawData = JSON.parse(trimmed);
-    } else {
-      // yt-dlp outputs one JSON object per line
-      const lines = trimmed.split('\n').filter(line => line.length > 0);
-      rawData = lines.map(line => JSON.parse(line));
-    }
-
-    const videos: YouTubeVideo[] = rawData.map(data => ({
-      id: data.id,
-      title: data.title,
-      channelId: data.channel_id || channelId,
-      publishedAt: parseUploadDate(data.upload_date),
-      duration: data.duration,
-    }));
+    const lines = trimmed.split('\n').filter(line => line.length > 0);
+    const videos: YouTubeVideo[] = lines.map(line => {
+      const [id, title, uploadDate, durationStr] = line.split('\t');
+      return {
+        id,
+        title,
+        channelId,
+        publishedAt: parseUploadDate(uploadDate),
+        duration: durationStr && durationStr !== 'NA' ? parseInt(durationStr, 10) : 0,
+      };
+    });
 
     return videos.slice(0, maxVideos);
   } catch (error) {
@@ -143,7 +135,7 @@ export async function listChannelVideos(
 
 /**
  * Lists videos from a YouTube channel within a specific date range using yt-dlp
- * Uses --skip-download to get full metadata including upload_date
+ * Uses --print to get only needed fields (avoids buffer overflow)
  * Date filtering is done in code since --dateafter/--datebefore don't work with --skip-download
  */
 export async function listChannelVideosInRange(
@@ -157,9 +149,11 @@ export async function listChannelVideosInRange(
   // Fetch more videos to account for date filtering (3x the requested amount)
   const fetchLimit = maxVideos * 3;
   const url = `https://www.youtube.com/channel/${channelId}/videos`;
-  const cmd = `yt-dlp --skip-download --dump-json --playlist-end ${fetchLimit} --no-warnings "${url}"`;
 
-  const { stdout } = await execAsync(cmd, { maxBuffer: 50 * 1024 * 1024 });
+  // Use --print to output only needed fields as tab-separated values
+  const cmd = `yt-dlp --skip-download --print "%(id)s\t%(title)s\t%(upload_date)s\t%(duration)s" --playlist-end ${fetchLimit} --no-warnings "${url}"`;
+
+  const { stdout } = await execAsync(cmd, { maxBuffer: 10 * 1024 * 1024 });
 
   const trimmed = stdout.trim();
   if (!trimmed) {
@@ -170,31 +164,26 @@ export async function listChannelVideosInRange(
   const startYYYYMMDD = formatDateForYtDlp(startDate);
   const endYYYYMMDD = formatDateForYtDlp(endDate);
 
-  let rawData: any[];
-  if (trimmed.startsWith('[')) {
-    rawData = JSON.parse(trimmed);
-  } else {
-    const lines = trimmed.split('\n').filter(line => line.length > 0);
-    rawData = lines.map(line => JSON.parse(line));
-  }
-
+  const lines = trimmed.split('\n').filter(line => line.length > 0);
   const videos: YouTubeVideo[] = [];
 
-  for (const data of rawData) {
-    // Skip if no upload_date (shouldn't happen with --skip-download)
-    if (!data.upload_date) continue;
+  for (const line of lines) {
+    const [id, title, uploadDate, durationStr] = line.split('\t');
+
+    // Skip if no upload_date
+    if (!uploadDate || uploadDate === 'NA') continue;
 
     // Filter by date range (upload_date is YYYYMMDD format)
-    if (data.upload_date < startYYYYMMDD || data.upload_date > endYYYYMMDD) {
+    if (uploadDate < startYYYYMMDD || uploadDate > endYYYYMMDD) {
       continue;
     }
 
     videos.push({
-      id: data.id,
-      title: data.title,
-      channelId: data.channel_id || channelId,
-      publishedAt: parseUploadDate(data.upload_date),
-      duration: data.duration,
+      id,
+      title,
+      channelId,
+      publishedAt: parseUploadDate(uploadDate),
+      duration: durationStr && durationStr !== 'NA' ? parseInt(durationStr, 10) : 0,
     });
 
     if (videos.length >= maxVideos) break;

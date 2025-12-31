@@ -108,21 +108,21 @@ def _(query_df, px):
             ROUND(AVG(o.excess_return) * 100, 2) as avg_excess_pct
         FROM outcomes o
         JOIN mentions m ON o.mention_id = m.id
-        WHERE o.window_days = 30 AND o.status = 'validated'
+        WHERE o.window_days = 14 AND o.status = 'validated'
         GROUP BY confidence_bucket
         ORDER BY confidence_bucket
     """)
 
-    fig = px.bar(
+    calibration_fig = px.bar(
         calibration,
         x="confidence_bucket",
         y="hit_rate",
-        title="Hit Rate by Confidence Bucket (30d window)",
+        title="Hit Rate by Confidence Bucket (14d window)",
         labels={"confidence_bucket": "Confidence", "hit_rate": "Hit Rate (%)"},
         text="hit_rate"
     )
-    fig.add_hline(y=50, line_dash="dash", line_color="gray", annotation_text="Random")
-    fig
+    calibration_fig.add_hline(y=50, line_dash="dash", line_color="gray", annotation_text="Random")
+    calibration_fig
     return calibration,
 
 
@@ -142,13 +142,13 @@ def _(query_df, px, go):
             ROUND(SUM(o.hit) * 100.0 / COUNT(*), 1) as hit_rate
         FROM outcomes o
         JOIN mentions m ON o.mention_id = m.id
-        WHERE o.window_days = 30 AND o.status = 'validated'
+        WHERE o.window_days = 14 AND o.status = 'validated'
         GROUP BY confidence_bucket
         HAVING COUNT(*) >= 10
         ORDER BY confidence_bucket
     """)
 
-    fig = px.line(
+    calibration_curve_fig = px.line(
         fine_calibration,
         x="confidence_bucket",
         y="hit_rate",
@@ -157,14 +157,14 @@ def _(query_df, px, go):
         labels={"confidence_bucket": "Confidence", "hit_rate": "Hit Rate (%)"}
     )
     # Perfect calibration line would be y = x * 100
-    fig.add_trace(go.Scatter(
+    calibration_curve_fig.add_trace(go.Scatter(
         x=[0, 1],
         y=[0, 100],
         mode="lines",
         line=dict(dash="dash", color="gray"),
         name="Perfect calibration"
     ))
-    fig
+    calibration_curve_fig
     return fine_calibration,
 
 
@@ -196,7 +196,7 @@ def _(query_df, px, go):
             JOIN mentions m ON o.mention_id = m.id
             JOIN videos v ON m.video_id = v.id
             JOIN channels c ON v.channel_id = c.id
-            WHERE o.window_days = 30 AND o.status = 'validated'
+            WHERE o.window_days = 14 AND o.status = 'validated'
         ),
         halves AS (
             SELECT
@@ -205,18 +205,28 @@ def _(query_df, px, go):
                 CASE WHEN rn <= total / 2 THEN 'first_half' ELSE 'second_half' END as period,
                 hit
             FROM ranked
-            WHERE total >= 20
+            WHERE total >= 10
+        ),
+        half_stats AS (
+            SELECT
+                channel_id,
+                channel,
+                period,
+                ROUND(AVG(hit) * 100, 1) as hit_rate
+            FROM halves
+            GROUP BY channel_id, channel, period
         )
         SELECT
             channel,
-            MAX(CASE WHEN period = 'first_half' THEN ROUND(AVG(hit) * 100, 1) END) as first_half_hit_rate,
-            MAX(CASE WHEN period = 'second_half' THEN ROUND(AVG(hit) * 100, 1) END) as second_half_hit_rate
-        FROM halves
+            MAX(CASE WHEN period = 'first_half' THEN hit_rate END) as first_half_hit_rate,
+            MAX(CASE WHEN period = 'second_half' THEN hit_rate END) as second_half_hit_rate
+        FROM half_stats
         GROUP BY channel_id, channel
+        HAVING first_half_hit_rate IS NOT NULL AND second_half_hit_rate IS NOT NULL
     """)
 
     if len(persistence) > 0:
-        fig = px.scatter(
+        persistence_fig = px.scatter(
             persistence,
             x="first_half_hit_rate",
             y="second_half_hit_rate",
@@ -229,35 +239,35 @@ def _(query_df, px, go):
         )
 
         # Add diagonal (perfect persistence)
-        fig.add_trace(go.Scatter(
+        persistence_fig.add_trace(go.Scatter(
             x=[0, 100],
             y=[0, 100],
             mode="lines",
             line=dict(dash="dash", color="gray"),
             name="Perfect persistence"
         ))
-        fig.update_traces(textposition="top center", selector=dict(mode="markers+text"))
+        persistence_fig.update_traces(textposition="top center", selector=dict(mode="markers+text"))
 
         # Calculate correlation
-        corr = persistence["first_half_hit_rate"].corr(persistence["second_half_hit_rate"])
-        fig.add_annotation(
+        persistence_corr = persistence["first_half_hit_rate"].corr(persistence["second_half_hit_rate"])
+        persistence_fig.add_annotation(
             x=80, y=20,
-            text=f"Correlation: {corr:.2f}",
+            text=f"Correlation: {persistence_corr:.2f}",
             showarrow=False,
             font=dict(size=14)
         )
-        fig
+        persistence_fig
     return persistence,
 
 
 @app.cell
 def _(persistence, mo):
     if len(persistence) > 0:
-        corr = persistence["first_half_hit_rate"].corr(persistence["second_half_hit_rate"])
+        interp_corr = persistence["first_half_hit_rate"].corr(persistence["second_half_hit_rate"])
         mo.md(f"""
 **Interpretation:**
-- Correlation = {corr:.2f}
-- {'Strong persistence: past accuracy predicts future' if corr > 0.5 else 'Weak persistence: past accuracy may not predict future' if corr > 0.2 else 'No persistence: past accuracy does not predict future'}
+- Correlation = {interp_corr:.2f}
+- {'Strong persistence: past accuracy predicts future' if interp_corr > 0.5 else 'Weak persistence: past accuracy may not predict future' if interp_corr > 0.2 else 'No persistence: past accuracy does not predict future'}
 """)
     return
 
@@ -282,7 +292,7 @@ def _(query_df, mo, pd):
             ROUND(AVG(o.excess_return) * 100, 2) as avg_excess_pct
         FROM outcomes o
         JOIN prediction_features pf ON o.mention_id = pf.mention_id
-        WHERE o.window_days = 30
+        WHERE o.window_days = 14
           AND o.status = 'validated'
           AND pf.channel_accuracy_30d >= 0.6
     """).iloc[0]
@@ -297,7 +307,7 @@ def _(query_df, mo, pd):
             ROUND(AVG(o.excess_return) * 100, 2) as avg_excess_pct
         FROM outcomes o
         JOIN mentions m ON o.mention_id = m.id
-        WHERE o.window_days = 30
+        WHERE o.window_days = 14
           AND o.status = 'validated'
           AND m.confidence >= 0.8
     """).iloc[0]
@@ -312,7 +322,7 @@ def _(query_df, mo, pd):
             ROUND(AVG(o.excess_return) * 100, 2) as avg_excess_pct
         FROM outcomes o
         JOIN prediction_features pf ON o.mention_id = pf.mention_id
-        WHERE o.window_days = 30
+        WHERE o.window_days = 14
           AND o.status = 'validated'
           AND pf.channel_ticker_hit_rate_30d >= 0.5
     """).iloc[0]
@@ -326,7 +336,7 @@ def _(query_df, mo, pd):
             ROUND(SUM(hit) * 100.0 / COUNT(*), 1) as hit_rate,
             ROUND(AVG(excess_return) * 100, 2) as avg_excess_pct
         FROM outcomes
-        WHERE window_days = 30 AND status = 'validated'
+        WHERE window_days = 14 AND status = 'validated'
     """).iloc[0]
     strategies.append({"strategy": "Baseline (all predictions)", **baseline.to_dict()})
 
@@ -349,25 +359,25 @@ def _(query_df, px):
             m.sentiment
         FROM outcomes o
         JOIN mentions m ON o.mention_id = m.id
-        WHERE o.window_days = 30 AND o.status = 'validated'
+        WHERE o.window_days = 14 AND o.status = 'validated'
     """)
 
-    fig = px.histogram(
+    returns_hist_fig = px.histogram(
         returns,
         x="excess_return",
         nbins=50,
-        title="Distribution of Excess Returns (30d)",
+        title="Distribution of Excess Returns (14d)",
         labels={"excess_return": "Excess Return"}
     )
-    fig.add_vline(x=0, line_dash="dash", line_color="red")
-    fig
+    returns_hist_fig.add_vline(x=0, line_dash="dash", line_color="red")
+    returns_hist_fig
     return returns,
 
 
 @app.cell
 def _(returns, px):
     # By sentiment
-    fig = px.histogram(
+    sentiment_returns_fig = px.histogram(
         returns,
         x="excess_return",
         color="sentiment",
@@ -377,8 +387,8 @@ def _(returns, px):
         barmode="overlay",
         opacity=0.7
     )
-    fig.add_vline(x=0, line_dash="dash", line_color="gray")
-    fig
+    sentiment_returns_fig.add_vline(x=0, line_dash="dash", line_color="gray")
+    sentiment_returns_fig
     return
 
 
@@ -408,7 +418,7 @@ def _(query_df, px):
         FROM outcomes o
         JOIN mentions m ON o.mention_id = m.id
         JOIN prediction_features pf ON o.mention_id = pf.mention_id
-        WHERE o.window_days = 30
+        WHERE o.window_days = 14
           AND o.status = 'validated'
           AND pf.channel_accuracy_30d IS NOT NULL
         GROUP BY confidence_bucket, accuracy_bucket
@@ -423,14 +433,14 @@ def _(query_df, px):
             values="hit_rate"
         )
 
-        fig = px.imshow(
+        heatmap_fig = px.imshow(
             pivot,
             text_auto=True,
             title="Hit Rate by Confidence x Channel Accuracy",
             labels={"x": "Confidence", "y": "Channel Accuracy", "color": "Hit Rate (%)"},
             color_continuous_scale=["red", "yellow", "green"]
         )
-        fig
+        heatmap_fig
     return heatmap_data,
 
 

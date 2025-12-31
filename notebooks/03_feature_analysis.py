@@ -66,7 +66,7 @@ def _(stats_df, mo):
 @app.cell
 def _(stats_df, px):
     # Highlight low completeness
-    fig = px.bar(
+    completeness_fig = px.bar(
         stats_df[stats_df["pct_complete"] < 100],
         y="feature",
         x="pct_complete",
@@ -76,8 +76,8 @@ def _(stats_df, px):
         color="pct_complete",
         color_continuous_scale=["red", "yellow", "green"]
     )
-    fig.update_layout(height=max(400, len(stats_df) * 20))
-    fig
+    completeness_fig.update_layout(height=max(400, len(stats_df) * 20))
+    completeness_fig
     return
 
 
@@ -107,13 +107,13 @@ def _(features_df, px, mo):
 @app.cell
 def _(features_df, px):
     if "channel_accuracy_30d" in features_df.columns:
-        fig = px.histogram(
+        accuracy_30d_fig = px.histogram(
             features_df[features_df["channel_accuracy_30d"].notna()],
             x="channel_accuracy_30d",
             nbins=30,
             title="Distribution: channel_accuracy_30d"
         )
-        fig
+        accuracy_30d_fig
     return
 
 
@@ -126,13 +126,13 @@ def _(mo):
 @app.cell
 def _(features_df, px):
     if "channel_accuracy_trend" in features_df.columns:
-        fig = px.histogram(
+        accuracy_trend_fig = px.histogram(
             features_df[features_df["channel_accuracy_trend"].notna()],
             x="channel_accuracy_trend",
             nbins=30,
             title="Distribution: channel_accuracy_trend"
         )
-        fig
+        accuracy_trend_fig
     return
 
 
@@ -145,13 +145,13 @@ def _(mo):
 @app.cell
 def _(features_df, px):
     if "mention_confidence" in features_df.columns:
-        fig = px.histogram(
+        confidence_fig = px.histogram(
             features_df[features_df["mention_confidence"].notna()],
             x="mention_confidence",
             nbins=30,
             title="Distribution: mention_confidence"
         )
-        fig
+        confidence_fig
     return
 
 
@@ -164,13 +164,13 @@ def _(mo):
 @app.cell
 def _(features_df, px):
     if "ticker_bullish_ratio_30d" in features_df.columns:
-        fig = px.histogram(
+        bullish_ratio_fig = px.histogram(
             features_df[features_df["ticker_bullish_ratio_30d"].notna()],
             x="ticker_bullish_ratio_30d",
             nbins=30,
             title="Distribution: ticker_bullish_ratio_30d"
         )
-        fig
+        bullish_ratio_fig
     return
 
 
@@ -183,13 +183,13 @@ def _(mo):
 @app.cell
 def _(features_df, px):
     if "spy_return_7d" in features_df.columns:
-        fig = px.histogram(
+        spy_return_fig = px.histogram(
             features_df[features_df["spy_return_7d"].notna()],
             x="spy_return_7d",
             nbins=30,
             title="Distribution: spy_return_7d"
         )
-        fig
+        spy_return_fig
     return
 
 
@@ -211,7 +211,7 @@ def _(features_df, px, np, pd):
         "mention_confidence",
         "channel_ticker_hit_rate_30d",
         "spy_return_7d", "spy_realized_vol_20d",
-        "hit_30d"  # Target
+        "hit_14d"  # Target
     ]
 
     # Filter to columns that exist
@@ -220,7 +220,7 @@ def _(features_df, px, np, pd):
     # Calculate correlation matrix
     corr_df = features_df[available_cols].corr()
 
-    fig = px.imshow(
+    corr_matrix_fig = px.imshow(
         corr_df,
         text_auto=".2f",
         title="Feature Correlation Matrix",
@@ -228,22 +228,22 @@ def _(features_df, px, np, pd):
         zmin=-1,
         zmax=1
     )
-    fig.update_layout(height=700, width=900)
-    fig
+    corr_matrix_fig.update_layout(height=700, width=900)
+    corr_matrix_fig
     return corr_df, available_cols
 
 
 @app.cell
 def _(corr_df, mo, pd):
     # Show correlations with target
-    if "hit_30d" in corr_df.columns:
-        target_corr = corr_df["hit_30d"].drop("hit_30d").sort_values(key=abs, ascending=False)
+    if "hit_14d" in corr_df.columns:
+        target_corr = corr_df["hit_14d"].drop("hit_14d").sort_values(key=abs, ascending=False)
         target_corr_df = pd.DataFrame({
             "feature": target_corr.index,
-            "correlation_with_hit_30d": target_corr.values.round(3)
+            "correlation_with_hit_14d": target_corr.values.round(3)
         })
 
-        mo.md("### Correlations with Target (hit_30d)")
+        mo.md("### Correlations with Target (hit_14d)")
     return target_corr_df,
 
 
@@ -269,55 +269,55 @@ def _(mo):
 @app.cell
 def _(features_df, px):
     # Box plots for key features by hit/miss
-    if "hit_30d" in features_df.columns and "channel_accuracy_30d" in features_df.columns:
-        df = features_df[features_df["hit_30d"].notna()].copy()
-        df["outcome"] = df["hit_30d"].map({0: "Miss", 1: "Hit"})
+    if "hit_14d" in features_df.columns and "channel_accuracy_30d" in features_df.columns:
+        accuracy_df = features_df[features_df["hit_14d"].notna()].copy()
+        accuracy_df["outcome"] = accuracy_df["hit_14d"].map({0: "Miss", 1: "Hit"})
 
-        fig = px.box(
-            df[df["channel_accuracy_30d"].notna()],
+        accuracy_box_fig = px.box(
+            accuracy_df[accuracy_df["channel_accuracy_30d"].notna()],
             x="outcome",
             y="channel_accuracy_30d",
             title="Channel Accuracy (30d) by Outcome",
             color="outcome",
             color_discrete_map={"Hit": "green", "Miss": "red"}
         )
-        fig
+        accuracy_box_fig
     return
 
 
 @app.cell
 def _(features_df, px):
-    if "hit_30d" in features_df.columns and "mention_confidence" in features_df.columns:
-        df = features_df[features_df["hit_30d"].notna()].copy()
-        df["outcome"] = df["hit_30d"].map({0: "Miss", 1: "Hit"})
+    if "hit_14d" in features_df.columns and "mention_confidence" in features_df.columns:
+        conf_df = features_df[features_df["hit_14d"].notna()].copy()
+        conf_df["outcome"] = conf_df["hit_14d"].map({0: "Miss", 1: "Hit"})
 
-        fig = px.box(
-            df[df["mention_confidence"].notna()],
+        conf_box_fig = px.box(
+            conf_df[conf_df["mention_confidence"].notna()],
             x="outcome",
             y="mention_confidence",
             title="Mention Confidence by Outcome",
             color="outcome",
             color_discrete_map={"Hit": "green", "Miss": "red"}
         )
-        fig
+        conf_box_fig
     return
 
 
 @app.cell
 def _(features_df, px):
-    if "hit_30d" in features_df.columns and "channel_ticker_hit_rate_30d" in features_df.columns:
-        df = features_df[features_df["hit_30d"].notna()].copy()
-        df["outcome"] = df["hit_30d"].map({0: "Miss", 1: "Hit"})
+    if "hit_14d" in features_df.columns and "channel_ticker_hit_rate_30d" in features_df.columns:
+        ticker_hr_df = features_df[features_df["hit_14d"].notna()].copy()
+        ticker_hr_df["outcome"] = ticker_hr_df["hit_14d"].map({0: "Miss", 1: "Hit"})
 
-        fig = px.box(
-            df[df["channel_ticker_hit_rate_30d"].notna()],
+        ticker_hr_box_fig = px.box(
+            ticker_hr_df[ticker_hr_df["channel_ticker_hit_rate_30d"].notna()],
             x="outcome",
             y="channel_ticker_hit_rate_30d",
             title="Channel-Ticker Hit Rate (30d) by Outcome",
             color="outcome",
             color_discrete_map={"Hit": "green", "Miss": "red"}
         )
-        fig
+        ticker_hr_box_fig
     return
 
 
@@ -328,16 +328,19 @@ def _(mo):
 
 
 @app.cell
-def _(features_df, mo):
-    if "channel_is_new" in features_df.columns and "hit_30d" in features_df.columns:
-        cold_start = features_df.groupby("channel_is_new").agg({
-            "hit_30d": ["count", "sum", "mean"]
-        }).reset_index()
-        cold_start.columns = ["is_new", "predictions", "hits", "hit_rate"]
-        cold_start["is_new"] = cold_start["is_new"].map({0: "Established", 1: "New Channel"})
-        cold_start["hit_rate"] = (cold_start["hit_rate"] * 100).round(1)
+def _(features_df, mo, pd):
+    if "channel_is_new" in features_df.columns and "hit_14d" in features_df.columns:
+        cold_start_df = features_df[features_df["hit_14d"].notna()]
+        if len(cold_start_df) > 0:
+            cold_start = cold_start_df.groupby("channel_is_new").agg({
+                "hit_14d": ["count", "sum", "mean"]
+            }).reset_index()
+            cold_start.columns = ["is_new", "predictions", "hits", "hit_rate"]
+            cold_start["is_new"] = cold_start["is_new"].map({0: "Established", 1: "New Channel"})
+            cold_start["hit_rate"] = pd.to_numeric(cold_start["hit_rate"], errors="coerce").fillna(0) * 100
+            cold_start["hit_rate"] = cold_start["hit_rate"].round(1)
 
-        mo.md(f"""
+            mo.md(f"""
 ### Channel Cold-Start
 
 | Type | Predictions | Hits | Hit Rate |
@@ -345,19 +348,21 @@ def _(features_df, mo):
 | {cold_start.iloc[0]['is_new']} | {cold_start.iloc[0]['predictions']:,.0f} | {cold_start.iloc[0]['hits']:,.0f} | {cold_start.iloc[0]['hit_rate']}% |
 | {cold_start.iloc[1]['is_new'] if len(cold_start) > 1 else 'N/A'} | {cold_start.iloc[1]['predictions']:,.0f if len(cold_start) > 1 else 'N/A'} | {cold_start.iloc[1]['hits']:,.0f if len(cold_start) > 1 else 'N/A'} | {cold_start.iloc[1]['hit_rate'] if len(cold_start) > 1 else 'N/A'}% |
 """)
+        else:
+            mo.md("### Channel Cold-Start\n\nNo validated outcomes yet.")
     return
 
 
 @app.cell
 def _(features_df, px):
     if "channel_sample_size" in features_df.columns:
-        fig = px.histogram(
+        sample_size_fig = px.histogram(
             features_df[features_df["channel_sample_size"].notna()],
             x="channel_sample_size",
             nbins=30,
             title="Distribution: channel_sample_size"
         )
-        fig
+        sample_size_fig
     return
 
 
@@ -368,27 +373,30 @@ def _(mo):
 
 
 @app.cell
-def _(features_df, px):
-    if "day_of_week" in features_df.columns and "hit_30d" in features_df.columns:
-        dow_stats = features_df.groupby("day_of_week").agg({
-            "hit_30d": ["count", "mean"]
-        }).reset_index()
-        dow_stats.columns = ["day_of_week", "predictions", "hit_rate"]
-        dow_stats["hit_rate"] = (dow_stats["hit_rate"] * 100).round(1)
-        dow_stats["day_name"] = dow_stats["day_of_week"].map({
-            0: "Mon", 1: "Tue", 2: "Wed", 3: "Thu", 4: "Fri", 5: "Sat", 6: "Sun"
-        })
+def _(features_df, px, pd):
+    if "day_of_week" in features_df.columns and "hit_14d" in features_df.columns:
+        dow_df = features_df[features_df["hit_14d"].notna()]
+        if len(dow_df) > 0:
+            dow_stats = dow_df.groupby("day_of_week").agg({
+                "hit_14d": ["count", "mean"]
+            }).reset_index()
+            dow_stats.columns = ["day_of_week", "predictions", "hit_rate"]
+            dow_stats["hit_rate"] = pd.to_numeric(dow_stats["hit_rate"], errors="coerce").fillna(0) * 100
+            dow_stats["hit_rate"] = dow_stats["hit_rate"].round(1)
+            dow_stats["day_name"] = dow_stats["day_of_week"].map({
+                0: "Mon", 1: "Tue", 2: "Wed", 3: "Thu", 4: "Fri", 5: "Sat", 6: "Sun"
+            })
 
-        fig = px.bar(
-            dow_stats,
-            x="day_name",
-            y="hit_rate",
-            title="Hit Rate by Day of Week",
-            labels={"day_name": "Day", "hit_rate": "Hit Rate (%)"},
-            text="hit_rate"
-        )
-        fig.add_hline(y=50, line_dash="dash", line_color="gray")
-        fig
+            dow_fig = px.bar(
+                dow_stats,
+                x="day_name",
+                y="hit_rate",
+                title="Hit Rate by Day of Week",
+                labels={"day_name": "Day", "hit_rate": "Hit Rate (%)"},
+                text="hit_rate"
+            )
+            dow_fig.add_hline(y=50, line_dash="dash", line_color="gray")
+            dow_fig
     return
 
 

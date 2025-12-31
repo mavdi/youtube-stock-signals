@@ -1,6 +1,6 @@
 import { Worker, NativeConnection } from '@temporalio/worker';
 import { getConfig } from './config/env.js';
-import { createDatabase } from './lib/db.js';
+import { initDatabase } from './lib/db.js';
 import {
   listChannelVideos,
   listChannelVideosInRange,
@@ -55,8 +55,8 @@ async function run() {
 
   const config = getConfig();
 
-  // Initialize database
-  const db = createDatabase(config.databasePath);
+  // Initialize database (sets global singleton for activities that use getDatabase())
+  const db = initDatabase(config.databasePath);
   console.log(`Database initialized at ${config.databasePath}`);
 
   // Create database activities with the db instance

@@ -35,11 +35,35 @@ async function callOllama(systemPrompt: string, userPrompt: string): Promise<str
 }
 
 /**
+ * Strips markdown code block formatting from LLM response
+ */
+function stripMarkdownCodeBlock(response: string): string {
+  let cleaned = response.trim();
+
+  // Remove ```json or ``` at the start
+  if (cleaned.startsWith('```json')) {
+    cleaned = cleaned.slice(7);
+  } else if (cleaned.startsWith('```')) {
+    cleaned = cleaned.slice(3);
+  }
+
+  // Remove ``` at the end
+  if (cleaned.endsWith('```')) {
+    cleaned = cleaned.slice(0, -3);
+  }
+
+  return cleaned.trim();
+}
+
+/**
  * Parses and validates mentions from LLM response
  */
 function parseAndValidateMentions(videoId: string, jsonResponse: string): ExtractionResult {
+  // Strip markdown code blocks if present
+  const cleanedResponse = stripMarkdownCodeBlock(jsonResponse);
+
   // Parse JSON
-  const parsed = JSON.parse(jsonResponse);
+  const parsed = JSON.parse(cleanedResponse);
 
   // Ensure it's an array
   if (!Array.isArray(parsed)) {

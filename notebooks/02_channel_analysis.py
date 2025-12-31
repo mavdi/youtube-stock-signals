@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.9.0"
+__generated_with = "0.18.4"
 app = marimo.App(width="medium")
 
 
@@ -11,18 +11,22 @@ def _():
     import plotly.express as px
     import plotly.graph_objects as go
     from utils import query_df
-    return mo, pd, px, go, query_df
+    return mo, px, query_df
 
 
 @app.cell
 def _(mo):
-    mo.md("# Channel Analysis")
+    mo.md("""
+    # Channel Analysis
+    """)
     return
 
 
 @app.cell
 def _(mo):
-    mo.md("## Channel Leaderboard")
+    mo.md("""
+    ## Channel Leaderboard
+    """)
     return
 
 
@@ -35,11 +39,11 @@ def _(mo):
         label="Minimum predictions"
     )
     min_predictions
-    return min_predictions,
+    return (min_predictions,)
 
 
 @app.cell
-def _(query_df, min_predictions, mo):
+def _(min_predictions, mo, query_df):
     leaderboard = query_df("""
         WITH channel_outcomes AS (
             SELECT
@@ -58,29 +62,29 @@ def _(query_df, min_predictions, mo):
         )
         SELECT
             channel,
-            MAX(CASE WHEN window_days = 7 THEN ROUND(hits * 100.0 / predictions, 1) END) as hit_rate_7d,
-            MAX(CASE WHEN window_days = 30 THEN ROUND(hits * 100.0 / predictions, 1) END) as hit_rate_30d,
-            MAX(CASE WHEN window_days = 90 THEN ROUND(hits * 100.0 / predictions, 1) END) as hit_rate_90d,
-            MAX(CASE WHEN window_days = 30 THEN predictions END) as predictions_30d,
-            MAX(CASE WHEN window_days = 30 THEN ROUND(avg_excess_return * 100, 2) END) as avg_excess_pct
+            MAX(CASE WHEN window_days = 14 THEN ROUND(hits * 100.0 / predictions, 1) END) as hit_rate_14d,
+            MAX(CASE WHEN window_days = 14 THEN predictions END) as predictions_14d,
+            MAX(CASE WHEN window_days = 14 THEN ROUND(avg_excess_return * 100, 2) END) as avg_excess_pct
         FROM channel_outcomes
         GROUP BY channel_id, channel
-        HAVING MAX(CASE WHEN window_days = 30 THEN predictions END) >= ?
-        ORDER BY hit_rate_30d DESC
+        HAVING MAX(CASE WHEN window_days = 14 THEN predictions END) >= ?
+        ORDER BY hit_rate_14d DESC
     """, [min_predictions.value])
 
     mo.ui.table(leaderboard)
-    return leaderboard,
-
-
-@app.cell
-def _(mo):
-    mo.md("## Hit Rate Comparison")
     return
 
 
 @app.cell
-def _(query_df, min_predictions, px):
+def _(mo):
+    mo.md("""
+    ## Hit Rate Comparison
+    """)
+    return
+
+
+@app.cell
+def _(min_predictions, px, query_df):
     hit_rates = query_df("""
         SELECT
             c.name as channel,
@@ -91,7 +95,7 @@ def _(query_df, min_predictions, px):
         JOIN mentions m ON o.mention_id = m.id
         JOIN videos v ON m.video_id = v.id
         JOIN channels c ON v.channel_id = c.id
-        WHERE o.window_days = 30 AND o.status = 'validated'
+        WHERE o.window_days = 14 AND o.status = 'validated'
         GROUP BY c.id, c.name
         HAVING COUNT(*) >= ?
         ORDER BY hit_rate DESC
@@ -107,7 +111,7 @@ def _(query_df, min_predictions, px):
         y="channel",
         x="hit_rate",
         orientation="h",
-        title="30-Day Hit Rate by Channel",
+        title="14-Day Hit Rate by Channel",
         labels={"channel": "Channel", "hit_rate": "Hit Rate (%)"},
         color="color",
         color_discrete_map={"green": "#2ecc71", "yellow": "#f1c40f", "red": "#e74c3c"}
@@ -117,17 +121,19 @@ def _(query_df, min_predictions, px):
     _fig.add_vline(x=50, line_dash="dash", line_color="gray", annotation_text="50%")
     _fig.update_layout(showlegend=False, height=max(400, len(hit_rates) * 30))
     _fig
-    return hit_rates,
-
-
-@app.cell
-def _(mo):
-    mo.md("## Accuracy Over Time")
     return
 
 
 @app.cell
-def _(query_df, mo):
+def _(mo):
+    mo.md("""
+    ## Accuracy Over Time
+    """)
+    return
+
+
+@app.cell
+def _(mo, query_df):
     # Get channels for dropdown
     channels_list = query_df("""
         SELECT DISTINCT c.name
@@ -135,7 +141,7 @@ def _(query_df, mo):
         JOIN videos v ON c.id = v.channel_id
         JOIN mentions m ON v.id = m.video_id
         JOIN outcomes o ON m.id = o.mention_id
-        WHERE o.window_days = 30
+        WHERE o.window_days = 14
         GROUP BY c.id
         HAVING COUNT(*) >= 10
         ORDER BY c.name
@@ -147,11 +153,11 @@ def _(query_df, mo):
         label="Select channels"
     )
     channel_selector
-    return channels_list, channel_selector
+    return (channel_selector,)
 
 
 @app.cell
-def _(query_df, channel_selector, px):
+def _(channel_selector, px, query_df):
     if not channel_selector.value:
         px.line(title="Select channels to compare")
     else:
@@ -167,7 +173,7 @@ def _(query_df, channel_selector, px):
             JOIN mentions m ON o.mention_id = m.id
             JOIN videos v ON m.video_id = v.id
             JOIN channels c ON v.channel_id = c.id
-            WHERE o.window_days = 30
+            WHERE o.window_days = 14
               AND o.status = 'validated'
               AND c.name IN ({placeholders})
             GROUP BY c.id, c.name, month
@@ -180,7 +186,7 @@ def _(query_df, channel_selector, px):
             x="month",
             y="hit_rate",
             color="channel",
-            title="30-Day Hit Rate Over Time",
+            title="14-Day Hit Rate Over Time",
             labels={"month": "Month", "hit_rate": "Hit Rate (%)", "channel": "Channel"}
         )
         _fig.add_hline(y=50, line_dash="dash", line_color="gray")
@@ -190,12 +196,14 @@ def _(query_df, channel_selector, px):
 
 @app.cell
 def _(mo):
-    mo.md("## Accuracy Trend Analysis")
+    mo.md("""
+    ## Accuracy Trend Analysis
+    """)
     return
 
 
 @app.cell
-def _(query_df, px, min_predictions):
+def _(px, query_df):
     # Get accuracy trend (current vs previous period)
     trend_data = query_df("""
         WITH recent AS (
@@ -207,7 +215,7 @@ def _(query_df, px, min_predictions):
             JOIN mentions m ON o.mention_id = m.id
             JOIN videos v ON m.video_id = v.id
             JOIN channels c ON v.channel_id = c.id
-            WHERE o.window_days = 30
+            WHERE o.window_days = 14
               AND o.status = 'validated'
               AND o.mention_date > date('now', '-60 days')
             GROUP BY c.id, c.name
@@ -221,7 +229,7 @@ def _(query_df, px, min_predictions):
             JOIN mentions m ON o.mention_id = m.id
             JOIN videos v ON m.video_id = v.id
             JOIN channels c ON v.channel_id = c.id
-            WHERE o.window_days = 30
+            WHERE o.window_days = 14
               AND o.status = 'validated'
               AND o.mention_date BETWEEN date('now', '-120 days') AND date('now', '-60 days')
             GROUP BY c.id
@@ -258,17 +266,19 @@ def _(query_df, px, min_predictions):
         _fig.add_annotation(x=25, y=10, text="Bad & Improving", showarrow=False, font=dict(color="blue"))
         _fig.add_annotation(x=25, y=-10, text="Bad & Declining", showarrow=False, font=dict(color="red"))
         _fig
-    return trend_data,
-
-
-@app.cell
-def _(mo):
-    mo.md("## Channel Characteristics")
     return
 
 
 @app.cell
-def _(query_df, px):
+def _(mo):
+    mo.md("""
+    ## Channel Characteristics
+    """)
+    return
+
+
+@app.cell
+def _(px, query_df):
     # Volume vs hit rate
     volume_vs_accuracy = query_df("""
         SELECT
@@ -279,7 +289,7 @@ def _(query_df, px):
         JOIN mentions m ON o.mention_id = m.id
         JOIN videos v ON m.video_id = v.id
         JOIN channels c ON v.channel_id = c.id
-        WHERE o.window_days = 30 AND o.status = 'validated'
+        WHERE o.window_days = 14 AND o.status = 'validated'
         GROUP BY c.id, c.name
         HAVING COUNT(*) >= 10
     """)
@@ -295,11 +305,11 @@ def _(query_df, px):
     _fig.add_hline(y=50, line_dash="dash", line_color="gray")
     _fig.update_traces(textposition="top center")
     _fig
-    return volume_vs_accuracy,
+    return
 
 
 @app.cell
-def _(query_df, px):
+def _(px, query_df):
     # Confidence vs hit rate
     confidence_vs_accuracy = query_df("""
         SELECT
@@ -310,7 +320,7 @@ def _(query_df, px):
         JOIN mentions m ON o.mention_id = m.id
         JOIN videos v ON m.video_id = v.id
         JOIN channels c ON v.channel_id = c.id
-        WHERE o.window_days = 30 AND o.status = 'validated'
+        WHERE o.window_days = 14 AND o.status = 'validated'
         GROUP BY c.id, c.name
         HAVING COUNT(*) >= 10
     """)
@@ -326,11 +336,11 @@ def _(query_df, px):
     _fig.add_hline(y=50, line_dash="dash", line_color="gray")
     _fig.update_traces(textposition="top center")
     _fig
-    return confidence_vs_accuracy,
+    return
 
 
 @app.cell
-def _(query_df, mo):
+def _(mo, query_df):
     # Sentiment bias
     sentiment_bias = query_df("""
         SELECT
@@ -347,17 +357,19 @@ def _(query_df, mo):
     """)
 
     mo.ui.table(sentiment_bias)
-    return sentiment_bias,
-
-
-@app.cell
-def _(mo):
-    mo.md("## Excess Returns by Channel")
     return
 
 
 @app.cell
-def _(query_df, px, min_predictions):
+def _(mo):
+    mo.md("""
+    ## Excess Returns by Channel
+    """)
+    return
+
+
+@app.cell
+def _(min_predictions, px, query_df):
     excess_returns = query_df("""
         SELECT
             c.name as channel,
@@ -367,7 +379,7 @@ def _(query_df, px, min_predictions):
         JOIN mentions m ON o.mention_id = m.id
         JOIN videos v ON m.video_id = v.id
         JOIN channels c ON v.channel_id = c.id
-        WHERE o.window_days = 30 AND o.status = 'validated'
+        WHERE o.window_days = 14 AND o.status = 'validated'
         GROUP BY c.id, c.name
         HAVING COUNT(*) >= ?
         ORDER BY avg_excess_pct DESC
@@ -378,7 +390,7 @@ def _(query_df, px, min_predictions):
         y="channel",
         x="avg_excess_pct",
         orientation="h",
-        title="Average Excess Return by Channel (30d)",
+        title="Average Excess Return by Channel (14d)",
         labels={"channel": "Channel", "avg_excess_pct": "Avg Excess Return (%)"},
         color="avg_excess_pct",
         color_continuous_scale=["red", "yellow", "green"]
@@ -386,7 +398,7 @@ def _(query_df, px, min_predictions):
     _fig.add_vline(x=0, line_dash="dash", line_color="gray")
     _fig.update_layout(height=max(400, len(excess_returns) * 30))
     _fig
-    return excess_returns,
+    return
 
 
 if __name__ == "__main__":

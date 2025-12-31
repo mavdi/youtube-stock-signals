@@ -131,15 +131,16 @@ export const channelFeaturesSchema = z.object({
 export type ChannelFeatures = z.infer<typeof channelFeaturesSchema>;
 
 // LLM extraction output schema
+// Note: LLM may return explicit null for optional fields, so we use .nullable().optional()
 export const extractionResultSchema = z.array(
   z.object({
     ticker: z.string().min(1).toUpperCase(),
     sentiment: z.enum(['bullish', 'bearish']),
     confidence: z.number().min(0).max(1),
-    reasoning: z.string().optional(),
-    prediction: z.string().optional(),
-    priceTarget: z.number().optional(),
-    timeframe: z.string().optional(),
+    reasoning: z.string().nullable().optional(),
+    prediction: z.string().nullable().optional(),
+    priceTarget: z.number().nullable().optional(),
+    timeframe: z.string().nullable().optional(),
   })
 );
 export type ExtractionResult = z.infer<typeof extractionResultSchema>;

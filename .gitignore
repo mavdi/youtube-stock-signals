@@ -24,3 +24,6 @@ __pycache__/
 
 # Marimo notebooks
 __marimo__/
+
+# Graph scripts output
+scripts/graph/output/
