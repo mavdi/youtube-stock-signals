@@ -591,6 +591,7 @@ describe('savePredictionFeatures', () => {
     channelId: 'ch1',
     mentionDate: '2024-06-15',
     hit7d: 1,
+    hit14d: null,
     hit30d: null,
     hit90d: null,
     hit180d: null,

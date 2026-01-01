@@ -106,6 +106,7 @@ def _(features_df, px, mo):
 
 @app.cell
 def _(features_df, px):
+    accuracy_30d_fig = None
     if "channel_accuracy_30d" in features_df.columns:
         accuracy_30d_fig = px.histogram(
             features_df[features_df["channel_accuracy_30d"].notna()],
@@ -113,8 +114,7 @@ def _(features_df, px):
             nbins=30,
             title="Distribution: channel_accuracy_30d"
         )
-        accuracy_30d_fig
-    return
+    return accuracy_30d_fig,
 
 
 @app.cell
@@ -125,6 +125,7 @@ def _(mo):
 
 @app.cell
 def _(features_df, px):
+    accuracy_trend_fig = None
     if "channel_accuracy_trend" in features_df.columns:
         accuracy_trend_fig = px.histogram(
             features_df[features_df["channel_accuracy_trend"].notna()],
@@ -132,8 +133,7 @@ def _(features_df, px):
             nbins=30,
             title="Distribution: channel_accuracy_trend"
         )
-        accuracy_trend_fig
-    return
+    return accuracy_trend_fig,
 
 
 @app.cell
@@ -144,6 +144,7 @@ def _(mo):
 
 @app.cell
 def _(features_df, px):
+    confidence_fig = None
     if "mention_confidence" in features_df.columns:
         confidence_fig = px.histogram(
             features_df[features_df["mention_confidence"].notna()],
@@ -151,8 +152,7 @@ def _(features_df, px):
             nbins=30,
             title="Distribution: mention_confidence"
         )
-        confidence_fig
-    return
+    return confidence_fig,
 
 
 @app.cell
@@ -163,6 +163,7 @@ def _(mo):
 
 @app.cell
 def _(features_df, px):
+    bullish_ratio_fig = None
     if "ticker_bullish_ratio_30d" in features_df.columns:
         bullish_ratio_fig = px.histogram(
             features_df[features_df["ticker_bullish_ratio_30d"].notna()],
@@ -170,8 +171,7 @@ def _(features_df, px):
             nbins=30,
             title="Distribution: ticker_bullish_ratio_30d"
         )
-        bullish_ratio_fig
-    return
+    return bullish_ratio_fig,
 
 
 @app.cell
@@ -182,6 +182,7 @@ def _(mo):
 
 @app.cell
 def _(features_df, px):
+    spy_return_fig = None
     if "spy_return_7d" in features_df.columns:
         spy_return_fig = px.histogram(
             features_df[features_df["spy_return_7d"].notna()],
@@ -189,8 +190,7 @@ def _(features_df, px):
             nbins=30,
             title="Distribution: spy_return_7d"
         )
-        spy_return_fig
-    return
+    return spy_return_fig,
 
 
 @app.cell
@@ -229,8 +229,7 @@ def _(features_df, px, np, pd):
         zmax=1
     )
     corr_matrix_fig.update_layout(height=700, width=900)
-    corr_matrix_fig
-    return corr_df, available_cols
+    return corr_df, available_cols, corr_matrix_fig
 
 
 @app.cell
@@ -269,6 +268,7 @@ def _(mo):
 @app.cell
 def _(features_df, px):
     # Box plots for key features by hit/miss
+    accuracy_box_fig = None
     if "hit_14d" in features_df.columns and "channel_accuracy_30d" in features_df.columns:
         accuracy_df = features_df[features_df["hit_14d"].notna()].copy()
         accuracy_df["outcome"] = accuracy_df["hit_14d"].map({0: "Miss", 1: "Hit"})
@@ -281,12 +281,12 @@ def _(features_df, px):
             color="outcome",
             color_discrete_map={"Hit": "green", "Miss": "red"}
         )
-        accuracy_box_fig
-    return
+    return accuracy_box_fig,
 
 
 @app.cell
 def _(features_df, px):
+    conf_box_fig = None
     if "hit_14d" in features_df.columns and "mention_confidence" in features_df.columns:
         conf_df = features_df[features_df["hit_14d"].notna()].copy()
         conf_df["outcome"] = conf_df["hit_14d"].map({0: "Miss", 1: "Hit"})
@@ -299,12 +299,12 @@ def _(features_df, px):
             color="outcome",
             color_discrete_map={"Hit": "green", "Miss": "red"}
         )
-        conf_box_fig
-    return
+    return conf_box_fig,
 
 
 @app.cell
 def _(features_df, px):
+    ticker_hr_box_fig = None
     if "hit_14d" in features_df.columns and "channel_ticker_hit_rate_30d" in features_df.columns:
         ticker_hr_df = features_df[features_df["hit_14d"].notna()].copy()
         ticker_hr_df["outcome"] = ticker_hr_df["hit_14d"].map({0: "Miss", 1: "Hit"})
@@ -317,8 +317,7 @@ def _(features_df, px):
             color="outcome",
             color_discrete_map={"Hit": "green", "Miss": "red"}
         )
-        ticker_hr_box_fig
-    return
+    return ticker_hr_box_fig,
 
 
 @app.cell
@@ -340,13 +339,20 @@ def _(features_df, mo, pd):
             cold_start["hit_rate"] = pd.to_numeric(cold_start["hit_rate"], errors="coerce").fillna(0) * 100
             cold_start["hit_rate"] = cold_start["hit_rate"].round(1)
 
+            # Build table rows safely
+            row1 = f"| {cold_start.iloc[0]['is_new']} | {cold_start.iloc[0]['predictions']:,.0f} | {cold_start.iloc[0]['hits']:,.0f} | {cold_start.iloc[0]['hit_rate']}% |"
+            if len(cold_start) > 1:
+                row2 = f"| {cold_start.iloc[1]['is_new']} | {cold_start.iloc[1]['predictions']:,.0f} | {cold_start.iloc[1]['hits']:,.0f} | {cold_start.iloc[1]['hit_rate']}% |"
+            else:
+                row2 = "| N/A | N/A | N/A | N/A |"
+
             mo.md(f"""
 ### Channel Cold-Start
 
 | Type | Predictions | Hits | Hit Rate |
 |------|-------------|------|----------|
-| {cold_start.iloc[0]['is_new']} | {cold_start.iloc[0]['predictions']:,.0f} | {cold_start.iloc[0]['hits']:,.0f} | {cold_start.iloc[0]['hit_rate']}% |
-| {cold_start.iloc[1]['is_new'] if len(cold_start) > 1 else 'N/A'} | {cold_start.iloc[1]['predictions']:,.0f if len(cold_start) > 1 else 'N/A'} | {cold_start.iloc[1]['hits']:,.0f if len(cold_start) > 1 else 'N/A'} | {cold_start.iloc[1]['hit_rate'] if len(cold_start) > 1 else 'N/A'}% |
+{row1}
+{row2}
 """)
         else:
             mo.md("### Channel Cold-Start\n\nNo validated outcomes yet.")
@@ -355,6 +361,7 @@ def _(features_df, mo, pd):
 
 @app.cell
 def _(features_df, px):
+    sample_size_fig = None
     if "channel_sample_size" in features_df.columns:
         sample_size_fig = px.histogram(
             features_df[features_df["channel_sample_size"].notna()],
@@ -362,8 +369,7 @@ def _(features_df, px):
             nbins=30,
             title="Distribution: channel_sample_size"
         )
-        sample_size_fig
-    return
+    return sample_size_fig,
 
 
 @app.cell
@@ -374,6 +380,7 @@ def _(mo):
 
 @app.cell
 def _(features_df, px, pd):
+    dow_fig = None
     if "day_of_week" in features_df.columns and "hit_14d" in features_df.columns:
         dow_df = features_df[features_df["hit_14d"].notna()]
         if len(dow_df) > 0:
@@ -396,8 +403,7 @@ def _(features_df, px, pd):
                 text="hit_rate"
             )
             dow_fig.add_hline(y=50, line_dash="dash", line_color="gray")
-            dow_fig
-    return
+    return dow_fig,
 
 
 if __name__ == "__main__":

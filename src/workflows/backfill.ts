@@ -1,8 +1,10 @@
 import { proxyActivities, log } from '@temporalio/workflow';
 import type { YouTubeVideo, YouTubeTranscript } from '../lib/youtube-types.js';
-import type { Video, Mention, Price, Outcome } from '../lib/schema.js';
+import type { Video, Mention, Price, OutcomeV2 } from '../lib/schema.js';
 import type { ExtractionResult } from '../lib/schema.js';
-import { calculateAccuracy, addDays } from '../lib/scoring.js';
+import { VALIDATION_WINDOWS } from '../lib/schema.js';
+import { calculateOutcome } from '../lib/validation.js';
+import { addDays } from '../lib/scoring.js';
 import { normalizeToMarketDate } from '../lib/market-date.js';
 
 interface BackfillActivities {
@@ -35,9 +37,10 @@ interface BackfillActivities {
   ): Promise<Price[]>;
   savePrices(prices: Price[]): Promise<void>;
   getPrice(ticker: string, date: string): Promise<Price | null>;
+  getSpyPrice(date: string): Promise<Price | null>;
 
-  // Scoring
-  saveOutcome(outcome: Outcome): Promise<void>;
+  // Scoring (V2 multi-window)
+  saveOutcomesV2(outcomes: Omit<OutcomeV2, 'id'>[]): Promise<void>;
 }
 
 const activities = proxyActivities<BackfillActivities>({
@@ -54,8 +57,8 @@ export interface BackfillInput {
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
   maxVideos: number;
-  checkDays: number;
-  thresholdPct: number;
+  checkDays: number; // Kept for backward compatibility but ignored - uses VALIDATION_WINDOWS
+  thresholdPct: number; // Kept for backward compatibility but ignored - uses dynamic threshold
 }
 
 export interface BackfillResult {
@@ -75,8 +78,6 @@ export async function backfillWorkflow(input: BackfillInput): Promise<BackfillRe
     startDate,
     endDate,
     maxVideos = 50,
-    checkDays = 30,
-    thresholdPct = 5,
   } = input;
 
   // Validate required inputs
@@ -117,6 +118,9 @@ export async function backfillWorkflow(input: BackfillInput): Promise<BackfillRe
   let videosWithoutTranscript = 0;
   let totalMentionsExtracted = 0;
   let totalMentionsScored = 0;
+
+  // Get max window for price range calculation
+  const maxWindow = Math.max(...VALIDATION_WINDOWS);
 
   for (const video of videos) {
     log.info('Processing video', { videoId: video.id, title: video.title });
@@ -186,16 +190,16 @@ export async function backfillWorkflow(input: BackfillInput): Promise<BackfillRe
       const mentionIds = await activities.saveMentions(mentions);
       totalMentionsExtracted += extractedMentions.length;
 
-      // Fetch and save historical prices for each ticker
+      // Fetch and save historical prices for each ticker (for all windows)
       const tickers = [...new Set(extractedMentions.map((m) => m.ticker))];
       const videoDate = video.publishedAt.split('T')[0];
-      const scoreDate = addDays(video.publishedAt, checkDays);
+      const maxScoreDate = addDays(video.publishedAt, maxWindow);
 
       for (const ticker of tickers) {
         const prices = await activities.fetchPriceRange(
           ticker,
           videoDate,
-          scoreDate
+          maxScoreDate
         );
 
         if (prices.length > 0) {
@@ -203,37 +207,85 @@ export async function backfillWorkflow(input: BackfillInput): Promise<BackfillRe
         }
       }
 
-      // Score each mention immediately (since we have historical data)
+      // Also fetch SPY prices for the same range (for benchmark calculation)
+      const spyPrices = await activities.fetchPriceRange('SPY', videoDate, maxScoreDate);
+      if (spyPrices.length > 0) {
+        await activities.savePrices(spyPrices);
+      }
+
+      // Score each mention for ALL VALIDATION_WINDOWS
       for (let i = 0; i < extractedMentions.length; i++) {
         const mention = extractedMentions[i];
+        const outcomes: Omit<OutcomeV2, 'id'>[] = [];
 
-        const priceAtVideo = await activities.getPrice(mention.ticker, videoDate);
-        const priceAtCheck = await activities.getPrice(mention.ticker, scoreDate);
+        // Get price at mention date
+        const priceAtMention = await activities.getPrice(mention.ticker, videoDate);
+        const spyAtMention = await activities.getSpyPrice(videoDate);
 
-        if (priceAtVideo && priceAtCheck) {
-          const result = calculateAccuracy({
-            sentiment: mention.sentiment,
-            priceAtVideo: priceAtVideo.close,
-            priceAtCheck: priceAtCheck.close,
-            thresholdPct,
+        if (!priceAtMention || !spyAtMention) {
+          log.info('Missing price data at mention date, skipping', {
+            ticker: mention.ticker,
+            hasTicker: !!priceAtMention,
+            hasSpy: !!spyAtMention,
           });
+          continue;
+        }
 
-          await activities.saveOutcome({
+        // Calculate outcome for each window
+        for (const windowDays of VALIDATION_WINDOWS) {
+          const windowDate = addDays(video.publishedAt, windowDays);
+          const priceAtWindow = await activities.getPrice(mention.ticker, windowDate);
+          const spyAtWindow = await activities.getSpyPrice(windowDate);
+
+          if (!priceAtWindow || !spyAtWindow) {
+            log.info('Missing price data for window, skipping', {
+              ticker: mention.ticker,
+              windowDays,
+              hasTickerPrice: !!priceAtWindow,
+              hasSpyPrice: !!spyAtWindow,
+            });
+            continue;
+          }
+
+          const result = calculateOutcome(
+            mention.sentiment,
+            priceAtMention.close,
+            priceAtWindow.close,
+            spyAtMention.close,
+            spyAtWindow.close,
+            windowDays,
+            null // Use baseline volatility
+          );
+
+          outcomes.push({
             mentionId: mentionIds[i],
-            priceAtVideo: priceAtVideo.close,
-            priceAtCheck: priceAtCheck.close,
-            pctChange: result.pctChange,
-            correct: result.correct,
+            windowDays,
+            priceAtMention: priceAtMention.close,
+            priceAtWindow: priceAtWindow.close,
+            spyAtMention: spyAtMention.close,
+            spyAtWindow: spyAtWindow.close,
+            tickerReturn: result.tickerReturn,
+            spyReturn: result.spyReturn,
+            excessReturn: result.excessReturn,
+            hit: result.hit,
+            thresholdUsed: result.thresholdUsed,
+            status: 'validated',
+            mentionDate: videoDate,
+            windowDate,
             scoredAt: new Date().toISOString(),
           });
+        }
 
+        // Save all outcomes for this mention
+        if (outcomes.length > 0) {
+          await activities.saveOutcomesV2(outcomes);
           totalMentionsScored++;
 
-          log.info('Scored mention', {
+          log.info('Scored mention for all windows', {
             ticker: mention.ticker,
             sentiment: mention.sentiment,
-            pctChange: result.pctChange.toFixed(2),
-            correct: result.correct,
+            windowsScored: outcomes.length,
+            windows: outcomes.map(o => o.windowDays),
           });
         }
       }

@@ -70,8 +70,8 @@ export const outcomeSchema = z.object({
 });
 export type Outcome = z.infer<typeof outcomeSchema>;
 
-// Validation windows
-export const VALIDATION_WINDOWS = [7, 30, 90, 180] as const;
+// Validation windows (includes 14-day for backward compatibility)
+export const VALIDATION_WINDOWS = [7, 14, 30, 90, 180] as const;
 export type ValidationWindow = (typeof VALIDATION_WINDOWS)[number];
 
 // Outcome status

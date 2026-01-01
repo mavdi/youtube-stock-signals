@@ -155,8 +155,9 @@ const SCHEMA = `
     channel_id TEXT NOT NULL,
     mention_date TEXT NOT NULL,
 
-    -- Targets
+    -- Targets (all VALIDATION_WINDOWS)
     hit_7d INTEGER,
+    hit_14d INTEGER,
     hit_30d INTEGER,
     hit_90d INTEGER,
     hit_180d INTEGER,
@@ -386,6 +387,14 @@ export function createDatabase(path: string): Database.Database {
   }
   if (!cfColumnNames.includes('avg_confidence_30d')) {
     db.exec(`ALTER TABLE channel_features ADD COLUMN avg_confidence_30d REAL`);
+  }
+
+  // Migration: Add hit_14d column to prediction_features for backward compatibility
+  const pfColumns = db.prepare(`PRAGMA table_info(prediction_features)`).all();
+  const pfColumnNames = (pfColumns as { name: string }[]).map(c => c.name);
+
+  if (!pfColumnNames.includes('hit_14d')) {
+    db.exec(`ALTER TABLE prediction_features ADD COLUMN hit_14d INTEGER`);
   }
 
   return db;

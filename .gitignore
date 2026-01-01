@@ -27,3 +27,6 @@ __marimo__/
 
 # Graph scripts output
 scripts/graph/output/
+
+# Generated reports (run scripts to regenerate)
+reports/

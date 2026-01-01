@@ -417,8 +417,9 @@ export interface PredictionFeatures {
   channelId: string;
   mentionDate: string;
 
-  // Targets
+  // Targets (all VALIDATION_WINDOWS)
   hit7d: number | null;
+  hit14d: number | null;
   hit30d: number | null;
   hit90d: number | null;
   hit180d: number | null;
@@ -496,8 +497,9 @@ export async function buildPredictionFeatures(mentionId: number): Promise<Predic
     channelId: mention.channelId,
     mentionDate: mention.mentionDate,
 
-    // Targets
+    // Targets (all VALIDATION_WINDOWS)
     hit7d: outcomeMap.get(7) ?? null,
+    hit14d: outcomeMap.get(14) ?? null,
     hit30d: outcomeMap.get(30) ?? null,
     hit90d: outcomeMap.get(90) ?? null,
     hit180d: outcomeMap.get(180) ?? null,
@@ -577,7 +579,7 @@ export async function savePredictionFeatures(features: PredictionFeatures): Prom
   db.prepare(`
     INSERT INTO prediction_features (
       mention_id, ticker, channel_id, mention_date,
-      hit_7d, hit_30d, hit_90d, hit_180d,
+      hit_7d, hit_14d, hit_30d, hit_90d, hit_180d,
       channel_accuracy_7d, channel_accuracy_30d, channel_accuracy_90d,
       channel_accuracy_trend, channel_velocity_trend, channel_avg_confidence_30d,
       channel_videos_30d, channel_unique_tickers_30d,
@@ -592,7 +594,7 @@ export async function savePredictionFeatures(features: PredictionFeatures): Prom
       features_built_at
     ) VALUES (
       @mentionId, @ticker, @channelId, @mentionDate,
-      @hit7d, @hit30d, @hit90d, @hit180d,
+      @hit7d, @hit14d, @hit30d, @hit90d, @hit180d,
       @channelAccuracy7d, @channelAccuracy30d, @channelAccuracy90d,
       @channelAccuracyTrend, @channelVelocityTrend, @channelAvgConfidence30d,
       @channelVideos30d, @channelUniqueTickers30d,
@@ -608,6 +610,7 @@ export async function savePredictionFeatures(features: PredictionFeatures): Prom
     )
     ON CONFLICT(mention_id) DO UPDATE SET
       hit_7d = excluded.hit_7d,
+      hit_14d = excluded.hit_14d,
       hit_30d = excluded.hit_30d,
       hit_90d = excluded.hit_90d,
       hit_180d = excluded.hit_180d,
@@ -641,6 +644,7 @@ export async function savePredictionFeatures(features: PredictionFeatures): Prom
     channelId: features.channelId,
     mentionDate: features.mentionDate,
     hit7d: features.hit7d,
+    hit14d: features.hit14d,
     hit30d: features.hit30d,
     hit90d: features.hit90d,
     hit180d: features.hit180d,

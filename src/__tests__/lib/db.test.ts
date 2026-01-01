@@ -471,8 +471,9 @@ describe('database setup', () => {
       expect(columnNames).toContain('channel_id');
       expect(columnNames).toContain('mention_date');
 
-      // Targets
+      // Targets (all VALIDATION_WINDOWS)
       expect(columnNames).toContain('hit_7d');
+      expect(columnNames).toContain('hit_14d'); // Added for backward compatibility
       expect(columnNames).toContain('hit_30d');
       expect(columnNames).toContain('hit_90d');
       expect(columnNames).toContain('hit_180d');
