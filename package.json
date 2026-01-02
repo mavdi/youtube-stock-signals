@@ -1,6 +1,13 @@
 {
-  "name": "alpha",
+  "name": "youtube-stock-signals",
   "version": "0.0.1",
+  "description": "Experiment testing whether YouTube financial channel predictions contain tradeable signals",
+  "author": "Mark Avdi",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mavdi/youtube-stock-signals.git"
+  },
   "type": "module",
   "scripts": {
     "build": "tsc",
@@ -20,10 +27,7 @@
   "engines": {
     "node": ">=22"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": "",
+  "keywords": ["youtube", "trading", "sentiment-analysis", "finance", "stocks"],
   "dependencies": {
     "@dagrejs/dagre": "^1.1.8",
     "@temporalio/activity": "^1.14.0",
